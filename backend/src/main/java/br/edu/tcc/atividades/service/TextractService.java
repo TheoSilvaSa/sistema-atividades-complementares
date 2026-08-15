@@ -1,0 +1,194 @@
+package br.edu.tcc.atividades.service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+
+import br.edu.tcc.atividades.config.TextractProperties;
+import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
+import lombok.RequiredArgsConstructor;
+import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.textract.TextractClient;
+import software.amazon.awssdk.services.textract.model.AnalyzeDocumentRequest;
+import software.amazon.awssdk.services.textract.model.AnalyzeDocumentResponse;
+import software.amazon.awssdk.services.textract.model.Block;
+import software.amazon.awssdk.services.textract.model.BlockType;
+import software.amazon.awssdk.services.textract.model.Document;
+import software.amazon.awssdk.services.textract.model.FeatureType;
+import software.amazon.awssdk.services.textract.model.QueriesConfig;
+import software.amazon.awssdk.services.textract.model.Query;
+import software.amazon.awssdk.services.textract.model.RelationshipType;
+
+@Service
+@RequiredArgsConstructor
+public class TextractService {
+
+    private static final String ALIAS_INSTITUICAO = "INSTITUICAO";
+    private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
+    private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
+    private static final String ALIAS_NOME_ALUNO = "NOME_ALUNO";
+
+    private static final Pattern DIGITOS = Pattern.compile("\\d+");
+    private static final List<DateTimeFormatter> FORMATOS_DATA = List.of(
+        DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy")
+    );
+
+    private final TextractClient textractClient;
+    private final TextractProperties textractProperties;
+
+    public TextractExtractionResult analisarDocumento(byte[] conteudo, String nomeAlunoEsperado) {
+        AnalyzeDocumentResponse response;
+        try {
+            response = textractClient.analyzeDocument(montarRequisicao(conteudo));
+        } catch (SdkException ex) {
+            return TextractExtractionResult.indisponivel();
+        }
+
+        Map<String, Block> blocksPorId = response.blocks().stream()
+            .collect(Collectors.toMap(Block::id, Function.identity()));
+
+        RespostaQuery instituicao = extrairResposta(response.blocks(), blocksPorId, ALIAS_INSTITUICAO);
+        RespostaQuery dataEvento = extrairResposta(response.blocks(), blocksPorId, ALIAS_DATA_EVENTO);
+        RespostaQuery cargaHoraria = extrairResposta(response.blocks(), blocksPorId, ALIAS_CARGA_HORARIA);
+        RespostaQuery nomeAluno = extrairResposta(response.blocks(), blocksPorId, ALIAS_NOME_ALUNO);
+
+        String instituicaoEmissora = instituicao != null ? instituicao.texto() : null;
+        LocalDate dataEventoExtraida = parseData(dataEvento != null ? dataEvento.texto() : null);
+        Integer cargaHorariaDeclarada = parseCargaHoraria(cargaHoraria != null ? cargaHoraria.texto() : null);
+        BigDecimal confiancaOcr = calcularConfiancaMedia(instituicao, dataEvento, cargaHoraria);
+
+        MotivoRevisao motivoRevisao = avaliarGatilhos(confiancaOcr, cargaHorariaDeclarada, nomeAlunoEsperado, nomeAluno);
+
+        return new TextractExtractionResult(instituicaoEmissora, dataEventoExtraida, cargaHorariaDeclarada, confiancaOcr, motivoRevisao);
+    }
+
+    private AnalyzeDocumentRequest montarRequisicao(byte[] conteudo) {
+        return AnalyzeDocumentRequest.builder()
+            .document(Document.builder().bytes(SdkBytes.fromByteArray(conteudo)).build())
+            .featureTypes(FeatureType.QUERIES)
+            .queriesConfig(QueriesConfig.builder()
+                .queries(List.of(
+                    Query.builder()
+                        .text("Qual é o nome da instituição emissora do certificado?")
+                        .alias(ALIAS_INSTITUICAO)
+                        .pages(List.of("1"))
+                        .build(),
+                    Query.builder()
+                        .text("Qual é a data do evento?")
+                        .alias(ALIAS_DATA_EVENTO)
+                        .pages(List.of("1"))
+                        .build(),
+                    Query.builder()
+                        .text("Qual é a carga horária declarada em horas?")
+                        .alias(ALIAS_CARGA_HORARIA)
+                        .pages(List.of("1"))
+                        .build(),
+                    Query.builder()
+                        .text("Qual é o nome do aluno participante?")
+                        .alias(ALIAS_NOME_ALUNO)
+                        .pages(List.of("1"))
+                        .build()
+                ))
+                .build())
+            .build();
+    }
+
+    private RespostaQuery extrairResposta(List<Block> blocks, Map<String, Block> blocksPorId, String alias) {
+        return blocks.stream()
+            .filter(bloco -> bloco.blockType() == BlockType.QUERY)
+            .filter(bloco -> alias.equals(bloco.query().alias()))
+            .findFirst()
+            .flatMap(queryBlock -> queryBlock.relationships().stream()
+                .filter(relacionamento -> relacionamento.type() == RelationshipType.ANSWER)
+                .flatMap(relacionamento -> relacionamento.ids().stream())
+                .map(blocksPorId::get)
+                .filter(Objects::nonNull)
+                .findFirst())
+            .map(resultado -> new RespostaQuery(resultado.text(), resultado.confidence()))
+            .orElse(null);
+    }
+
+    private LocalDate parseData(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        for (DateTimeFormatter formatter : FORMATOS_DATA) {
+            try {
+                return LocalDate.parse(texto.trim(), formatter);
+            } catch (DateTimeParseException ignored) {
+                continue;
+            }
+        }
+        return null;
+    }
+
+    private Integer parseCargaHoraria(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        Matcher matcher = DIGITOS.matcher(texto);
+        return matcher.find() ? Integer.parseInt(matcher.group()) : null;
+    }
+
+    private BigDecimal calcularConfiancaMedia(RespostaQuery... respostas) {
+        List<Float> confiancas = Arrays.stream(respostas)
+            .filter(Objects::nonNull)
+            .map(RespostaQuery::confianca)
+            .filter(Objects::nonNull)
+            .toList();
+
+        if (confiancas.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+
+        double media = confiancas.stream().mapToDouble(Float::doubleValue).average().orElse(0.0);
+        return BigDecimal.valueOf(media).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private MotivoRevisao avaliarGatilhos(BigDecimal confiancaOcr, Integer cargaHorariaDeclarada,
+                                           String nomeAlunoEsperado, RespostaQuery nomeAlunoExtraido) {
+        if (confiancaOcr.compareTo(BigDecimal.valueOf(textractProperties.minConfidence())) < 0) {
+            return MotivoRevisao.BAIXA_CONFIANCA_OCR;
+        }
+        if (cargaHorariaDeclarada == null) {
+            return MotivoRevisao.CARGA_HORARIA_NAO_IDENTIFICADA;
+        }
+        if (nomeAlunoEsperado != null && divergeDosDadosDoAluno(nomeAlunoEsperado, nomeAlunoExtraido)) {
+            return MotivoRevisao.DIVERGENCIA_DADOS_ALUNO;
+        }
+        return null;
+    }
+
+    private boolean divergeDosDadosDoAluno(String nomeAlunoEsperado, RespostaQuery nomeAlunoExtraido) {
+        if (nomeAlunoExtraido == null || nomeAlunoExtraido.texto() == null || nomeAlunoExtraido.texto().isBlank()) {
+            return false;
+        }
+        String esperado = normalizar(nomeAlunoEsperado);
+        String extraido = normalizar(nomeAlunoExtraido.texto());
+        return !extraido.contains(esperado) && !esperado.contains(extraido);
+    }
+
+    private String normalizar(String texto) {
+        String semAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return semAcentos.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private record RespostaQuery(String texto, Float confianca) {
+    }
+}

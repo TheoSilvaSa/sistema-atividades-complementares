@@ -1,0 +1,148 @@
+package br.edu.tcc.atividades.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import br.edu.tcc.atividades.config.TextractProperties;
+import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.textract.TextractClient;
+import software.amazon.awssdk.services.textract.model.AnalyzeDocumentRequest;
+import software.amazon.awssdk.services.textract.model.AnalyzeDocumentResponse;
+import software.amazon.awssdk.services.textract.model.Block;
+import software.amazon.awssdk.services.textract.model.BlockType;
+import software.amazon.awssdk.services.textract.model.Query;
+import software.amazon.awssdk.services.textract.model.Relationship;
+import software.amazon.awssdk.services.textract.model.RelationshipType;
+
+class TextractServiceTest {
+
+    private static final String ALIAS_INSTITUICAO = "INSTITUICAO";
+    private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
+    private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
+    private static final String ALIAS_NOME_ALUNO = "NOME_ALUNO";
+
+    private TextractClient textractClient;
+    private TextractService textractService;
+
+    @BeforeEach
+    void setUp() {
+        textractClient = mock(TextractClient.class);
+        TextractProperties properties = new TextractProperties(5000, 80.0);
+        textractService = new TextractService(textractClient, properties);
+    }
+
+    @Test
+    void analisarDocumento_deveExtrairMetadadosQuandoConfiancaAltaESemDivergencia() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 95f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 88f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), "Joao da Silva");
+
+        assertThat(resultado.motivoRevisao()).isNull();
+        assertThat(resultado.instituicaoEmissora()).isEqualTo("Instituto Exemplo");
+        assertThat(resultado.cargaHorariaDeclarada()).isEqualTo(40);
+        assertThat(resultado.confiancaOcr().doubleValue()).isGreaterThanOrEqualTo(80.0);
+    }
+
+    @Test
+    void analisarDocumento_deveSinalizarBaixaConfiancaQuandoAbaixoDoMinimo() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 50f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 45f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 40f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), null);
+
+        assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.BAIXA_CONFIANCA_OCR);
+    }
+
+    @Test
+    void analisarDocumento_deveSinalizarCargaHorariaNaoIdentificadaQuandoAusente() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 95f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), null);
+
+        assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.CARGA_HORARIA_NAO_IDENTIFICADA);
+        assertThat(resultado.cargaHorariaDeclarada()).isNull();
+    }
+
+    @Test
+    void analisarDocumento_deveSinalizarDivergenciaDeDadosDoAluno() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 95f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_NOME_ALUNO, "Pedro Almeida", 91f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), "Joao da Silva");
+
+        assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.DIVERGENCIA_DADOS_ALUNO);
+    }
+
+    @Test
+    void analisarDocumento_deveRetornarIndisponivelQuandoTextractLancaExcecao() {
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class)))
+            .thenThrow(SdkClientException.create("Timeout simulado"));
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), null);
+
+        assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.TEXTRACT_INDISPONIVEL);
+        assertThat(resultado.instituicaoEmissora()).isNull();
+    }
+
+    private record ParQuery(String alias, String texto, Float confianca) {
+    }
+
+    private ParQuery par(String alias, String texto, Float confianca) {
+        return new ParQuery(alias, texto, confianca);
+    }
+
+    private AnalyzeDocumentResponse respostaCom(ParQuery... pares) {
+        List<Block> blocks = new java.util.ArrayList<>();
+        int contador = 0;
+        for (ParQuery par : pares) {
+            String queryId = "q" + contador;
+            String resultId = "r" + contador;
+            contador++;
+
+            blocks.add(Block.builder()
+                .blockType(BlockType.QUERY)
+                .id(queryId)
+                .query(Query.builder().alias(par.alias()).build())
+                .relationships(Relationship.builder()
+                    .type(RelationshipType.ANSWER)
+                    .ids(List.of(resultId))
+                    .build())
+                .build());
+
+            blocks.add(Block.builder()
+                .blockType(BlockType.QUERY_RESULT)
+                .id(resultId)
+                .text(par.texto())
+                .confidence(par.confianca())
+                .build());
+        }
+        return AnalyzeDocumentResponse.builder().blocks(blocks).build();
+    }
+}

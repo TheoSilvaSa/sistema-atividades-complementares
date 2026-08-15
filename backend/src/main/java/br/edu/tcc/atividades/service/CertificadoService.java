@@ -1,0 +1,155 @@
+package br.edu.tcc.atividades.service;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
+import br.edu.tcc.atividades.domain.entity.Documento;
+import br.edu.tcc.atividades.domain.entity.Protocolo;
+import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
+import br.edu.tcc.atividades.dto.response.DashboardAlunoResponse;
+import br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse;
+import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
+import br.edu.tcc.atividades.exception.DuplicidadeDocumentoException;
+import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
+import br.edu.tcc.atividades.exception.RegraNegocioException;
+import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
+import br.edu.tcc.atividades.repository.DocumentoRepository;
+import br.edu.tcc.atividades.repository.ProtocoloRepository;
+import br.edu.tcc.atividades.repository.UsuarioRepository;
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+public class CertificadoService {
+
+    private static final Set<String> TIPOS_PERMITIDOS = Set.of("application/pdf", "image/png", "image/jpeg");
+    private static final long TAMANHO_MAXIMO_BYTES = 5L * 1024 * 1024;
+
+    private final UsuarioRepository usuarioRepository;
+    private final CategoriaAtividadeRepository categoriaAtividadeRepository;
+    private final ProtocoloRepository protocoloRepository;
+    private final DocumentoRepository documentoRepository;
+    private final S3Service s3Service;
+    private final ImagemPreProcessamentoService imagemPreProcessamentoService;
+    private final TextractService textractService;
+
+    @Transactional
+    public ProtocoloResponse submeter(String emailAluno, Long categoriaId, MultipartFile arquivo) {
+        Usuario aluno = buscarAluno(emailAluno);
+        CategoriaAtividade categoria = categoriaAtividadeRepository.findById(categoriaId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Categoria não encontrada: id=" + categoriaId));
+
+        if (!categoria.isAtiva()) {
+            throw new RegraNegocioException("Categoria '" + categoria.getNome() + "' está inativa e não aceita novas submissões.");
+        }
+
+        validarArquivo(arquivo);
+
+        byte[] conteudo = lerBytes(arquivo);
+        String contentType = arquivo.getContentType();
+
+        String hash = s3Service.calcularHashSha256(conteudo);
+        if (documentoRepository.existsByHashSha256(hash)) {
+            throw new DuplicidadeDocumentoException("Este arquivo já foi enviado anteriormente.");
+        }
+
+        byte[] conteudoParaOcr = imagemPreProcessamentoService.preProcessar(conteudo, contentType);
+        String keyAProcessar = s3Service.uploadParaProcessar(conteudo, arquivo.getOriginalFilename(), contentType);
+
+        TextractExtractionResult resultadoOcr = textractService.analisarDocumento(conteudoParaOcr, aluno.getNome());
+
+        StatusProtocolo status = resultadoOcr.motivoRevisao() != null
+            ? StatusProtocolo.REVISAO_NECESSARIA
+            : StatusProtocolo.AGUARDANDO_AUDITORIA;
+
+        Protocolo protocolo = protocoloRepository.save(Protocolo.builder()
+            .aluno(aluno)
+            .categoria(categoria)
+            .status(status)
+            .motivoRevisao(resultadoOcr.motivoRevisao())
+            .cargaHorariaDeclarada(resultadoOcr.cargaHorariaDeclarada())
+            .build());
+
+        documentoRepository.save(Documento.builder()
+            .protocolo(protocolo)
+            .path(keyAProcessar)
+            .nomeArquivoOriginal(arquivo.getOriginalFilename())
+            .contentType(contentType)
+            .tamanhoBytes(arquivo.getSize())
+            .hashSha256(hash)
+            .instituicaoEmissora(resultadoOcr.instituicaoEmissora())
+            .dataEvento(resultadoOcr.dataEvento())
+            .cargaHorariaDocumento(resultadoOcr.cargaHorariaDeclarada())
+            .confiancaOcr(resultadoOcr.confiancaOcr())
+            .build());
+
+        return ProtocoloMapper.toResponse(protocolo);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProtocoloResponse> listarHistorico(String emailAluno) {
+        Usuario aluno = buscarAluno(emailAluno);
+        return protocoloRepository.findByAlunoIdOrderByDataEnvioDesc(aluno.getId()).stream()
+            .map(ProtocoloMapper::toResponse)
+            .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public DashboardAlunoResponse dashboard(String emailAluno) {
+        Usuario aluno = buscarAluno(emailAluno);
+        if (aluno.getCurso() == null) {
+            throw new RegraNegocioException("Aluno '" + aluno.getNome() + "' não possui curso vinculado.");
+        }
+
+        Integer cargaTotal = aluno.getCurso().getCargaHorariaTotalCurricular();
+        BigDecimal totalAproveitado = Objects.requireNonNullElse(
+            protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO);
+
+        BigDecimal percentualConcluido = cargaTotal == null || cargaTotal <= 0
+            ? BigDecimal.ZERO
+            : totalAproveitado.multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(cargaTotal), 2, RoundingMode.HALF_UP);
+
+        List<HorasPorCategoriaResponse> distribuicaoPorCategoria = Objects.requireNonNullElse(
+            protocoloRepository.somarHorasAprovadasPorCategoriaAgrupado(aluno.getId(), StatusProtocolo.APROVADO), List.of());
+
+        return new DashboardAlunoResponse(cargaTotal, totalAproveitado, percentualConcluido, distribuicaoPorCategoria);
+    }
+
+    private void validarArquivo(MultipartFile arquivo) {
+        if (arquivo == null || arquivo.isEmpty()) {
+            throw new RegraNegocioException("Arquivo do certificado é obrigatório.");
+        }
+        if (arquivo.getSize() > TAMANHO_MAXIMO_BYTES) {
+            throw new RegraNegocioException("Arquivo excede o tamanho máximo permitido (5MB).");
+        }
+        String contentType = arquivo.getContentType();
+        if (contentType == null || !TIPOS_PERMITIDOS.contains(contentType.toLowerCase(Locale.ROOT))) {
+            throw new RegraNegocioException("Formato de arquivo não suportado. Utilize PDF, PNG ou JPEG.");
+        }
+    }
+
+    private byte[] lerBytes(MultipartFile arquivo) {
+        try {
+            return arquivo.getBytes();
+        } catch (IOException e) {
+            throw new IllegalStateException("Falha ao ler o arquivo enviado", e);
+        }
+    }
+
+    private Usuario buscarAluno(String email) {
+        return usuarioRepository.findByEmail(email)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado: " + email));
+    }
+}

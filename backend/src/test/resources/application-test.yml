@@ -1,0 +1,5 @@
+app:
+  jwt:
+    secret: "test-only-secret-key-do-not-use-in-production-32chars-min"
+  s3:
+    bucket-name: "tcc-atividades-test-bucket"

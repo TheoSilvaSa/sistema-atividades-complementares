@@ -1,0 +1,135 @@
+import { AcaoAuditoria, MotivoRevisao, Role, StatusPreliminarSugestao, StatusProtocolo } from './enums';
+
+// Requests
+
+export interface LoginRequest {
+  email: string;
+  senha: string;
+}
+
+export interface UploadCertificadoRequest {
+  categoriaId: number;
+}
+
+export interface DecisaoAuditoriaRequest {
+  acao: AcaoAuditoria;
+  categoriaId: number | null;
+  cargaHorariaDeclarada: number | null;
+  justificativa: string | null;
+}
+
+export interface SimulacaoRecalculoRequest {
+  categoriaId: number;
+  cargaHorariaDeclarada: number;
+}
+
+export interface CategoriaRequest {
+  nome: string;
+  tetoHoras: number;
+  percentualAproveitamento: number;
+}
+
+export interface AtivarCategoriaRequest {
+  ativa: boolean;
+}
+
+export interface CursoRequest {
+  nome: string;
+  cargaHorariaTotalCurricular: number;
+}
+
+// Responses
+
+export interface TokenResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresInMs: number;
+}
+
+export interface UsuarioResponse {
+  id: number;
+  nome: string;
+  email: string;
+  role: Role;
+  matricula: string | null;
+}
+
+export interface CursoResponse {
+  id: number;
+  nome: string;
+  cargaHorariaTotalCurricular: number;
+}
+
+export interface CategoriaResponse {
+  id: number;
+  nome: string;
+  tetoHoras: number;
+  percentualAproveitamento: number;
+  ativa: boolean;
+}
+
+export interface ProtocoloResponse {
+  id: number;
+  categoriaNome: string;
+  status: StatusProtocolo;
+  motivoRevisao: MotivoRevisao | null;
+  cargaHorariaDeclarada: number | null;
+  cargaHorariaAproveitada: number | null;
+  justificativaDecisao: string | null;
+  dataEnvio: string;
+  dataAtualizacao: string;
+}
+
+export interface TriagemItemResponse {
+  protocoloId: number;
+  alunoNome: string;
+  alunoMatricula: string | null;
+  categoriaNome: string;
+  status: StatusProtocolo;
+  motivoRevisao: MotivoRevisao | null;
+  cargaHorariaDeclarada: number | null;
+  cargaHorariaAproveitada: number | null;
+  dataEnvio: string;
+}
+
+export interface HorasPorCategoriaResponse {
+  categoriaNome: string;
+  horasAproveitadas: number;
+}
+
+export interface DashboardAlunoResponse {
+  cargaHorariaTotalCurricular: number;
+  totalHorasAproveitadas: number;
+  percentualConcluido: number;
+  distribuicaoPorCategoria: HorasPorCategoriaResponse[];
+}
+
+export interface DashboardCoordenadorResponse {
+  totalPendentes: number;
+  totalEmAnalise: number;
+  totalAprovados: number;
+  totalRejeitados: number;
+  totalAlunosAptos: number;
+  totalAlunosPendentes: number;
+}
+
+export interface SugestaoAproveitamentoResponse {
+  horasAproveitaveisSugeridas: number;
+  statusPreliminar: StatusPreliminarSugestao;
+  saldoRestanteCategoria: number;
+  saldoRestanteCurso: number;
+}
+
+export interface SplitScreenResponse {
+  protocoloId: number;
+  presignedUrl: string;
+  alunoNome: string;
+  categoriaId: number;
+  categoriaNome: string;
+  status: StatusProtocolo;
+  motivoRevisao: MotivoRevisao | null;
+  instituicaoEmissora: string | null;
+  dataEvento: string | null;
+  cargaHorariaDeclarada: number | null;
+  confiancaOcr: number | null;
+}

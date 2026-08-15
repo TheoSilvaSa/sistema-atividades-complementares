@@ -1,0 +1,242 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { ActivatedRoute, Router } from '@angular/router';
+
+import { CategoriaService } from '../../../core/services/categoria.service';
+import { TriagemService } from '../../../core/services/triagem.service';
+import { NotificationService } from '../../../core/services/notification.service';
+import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
+import { AcaoAuditoria, StatusPreliminarSugestao } from '../../../core/models/enums';
+import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
+
+@Component({
+  selector: 'app-split-screen',
+  standalone: true,
+  imports: [FormsModule],
+  template: `
+    @if (dados(); as d) {
+      <div class="mb-4 flex items-center justify-between">
+        <div>
+          <h1 class="text-xl font-semibold text-slate-800">Auditoria — {{ d.alunoNome }}</h1>
+          <span class="rounded-full px-3 py-1 text-xs font-semibold" [class]="statusBadgeClass(d.status)">
+            {{ statusLabel(d.status) }}
+          </span>
+          @if (d.motivoRevisao) {
+            <span class="ml-2 text-xs text-orange-600">{{ motivoRevisaoLabel(d.motivoRevisao) }}</span>
+          }
+        </div>
+        <button type="button" class="text-sm text-blue-600 hover:underline" (click)="voltar()">← Voltar para a fila</button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="overflow-hidden rounded-2xl bg-white shadow-sm">
+          <div class="border-b border-slate-100 px-4 py-3 text-sm font-medium text-slate-700">Documento original</div>
+          <iframe [src]="documentoUrlSeguro()" class="h-[70vh] w-full" title="Documento do certificado"></iframe>
+        </div>
+
+        <div class="flex flex-col gap-4">
+          <div class="rounded-2xl bg-white p-5 shadow-sm">
+            <h2 class="mb-3 text-sm font-semibold text-slate-700">Inferências do OCR</h2>
+            <dl class="grid grid-cols-2 gap-y-2 text-sm">
+              <dt class="text-slate-500">Instituição emissora</dt>
+              <dd class="text-slate-800">{{ d.instituicaoEmissora ?? '—' }}</dd>
+              <dt class="text-slate-500">Data do evento</dt>
+              <dd class="text-slate-800">{{ d.dataEvento ?? '—' }}</dd>
+              <dt class="text-slate-500">Confiança do OCR</dt>
+              <dd class="text-slate-800">{{ d.confiancaOcr ?? '—' }}%</dd>
+            </dl>
+          </div>
+
+          <div class="rounded-2xl bg-white p-5 shadow-sm">
+            <h2 class="mb-3 text-sm font-semibold text-slate-700">Recálculo de aproveitamento</h2>
+
+            <label class="mb-1 block text-xs font-medium text-slate-600" for="categoria">Categoria</label>
+            <select
+              id="categoria"
+              class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              [(ngModel)]="categoriaSelecionada"
+            >
+              @for (categoria of categorias(); track categoria.id) {
+                <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
+              }
+            </select>
+
+            <label class="mb-1 block text-xs font-medium text-slate-600" for="carga">Carga horária declarada (h)</label>
+            <input
+              id="carga"
+              type="number"
+              min="1"
+              class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              [(ngModel)]="cargaHorariaEditavel"
+            />
+
+            <button
+              type="button"
+              class="w-full rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+              [disabled]="simulando() || !categoriaSelecionada || !cargaHorariaEditavel"
+              (click)="simular()"
+            >
+              {{ simulando() ? 'Simulando...' : 'Simular recálculo' }}
+            </button>
+
+            @if (sugestao(); as s) {
+              <div class="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+                <p class="font-medium" [class]="corStatusPreliminar(s.statusPreliminar)">
+                  {{ statusPreliminarLabel(s.statusPreliminar) }}
+                </p>
+                <p class="mt-1 text-slate-600">Horas sugeridas: <strong>{{ s.horasAproveitaveisSugeridas }}h</strong></p>
+                <p class="text-slate-600">Saldo restante na categoria: {{ s.saldoRestanteCategoria }}h</p>
+                <p class="text-slate-600">Saldo restante no curso: {{ s.saldoRestanteCurso }}h</p>
+              </div>
+            }
+          </div>
+
+          <div class="rounded-2xl bg-white p-5 shadow-sm">
+            <h2 class="mb-3 text-sm font-semibold text-slate-700">Decisão</h2>
+            <label class="mb-1 block text-xs font-medium text-slate-600" for="justificativa">
+              Justificativa {{ '(obrigatória para rejeição)' }}
+            </label>
+            <textarea
+              id="justificativa"
+              rows="3"
+              class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              [(ngModel)]="justificativa"
+              placeholder="Explique o motivo da decisão, se necessário"
+            ></textarea>
+
+            <div class="flex gap-2">
+              <button
+                type="button"
+                class="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="processando()"
+                (click)="decidir(acao.APROVAR)"
+              >
+                Aprovar
+              </button>
+              <button
+                type="button"
+                class="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="processando()"
+                (click)="decidir(acao.REJEITAR)"
+              >
+                Rejeitar
+              </button>
+              <button
+                type="button"
+                class="flex-1 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
+                [disabled]="processando()"
+                (click)="decidir(acao.CANCELAR)"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    } @else if (carregando()) {
+      <p class="text-sm text-slate-500">Carregando...</p>
+    }
+  `,
+})
+export class SplitScreenComponent implements OnInit {
+  protected readonly dados = signal<SplitScreenResponse | null>(null);
+  protected readonly categorias = signal<CategoriaResponse[]>([]);
+  protected readonly carregando = signal(true);
+  protected readonly simulando = signal(false);
+  protected readonly processando = signal(false);
+  protected readonly sugestao = signal<SugestaoAproveitamentoResponse | null>(null);
+
+  protected categoriaSelecionada: number | null = null;
+  protected cargaHorariaEditavel: number | null = null;
+  protected justificativa = '';
+
+  protected readonly acao = AcaoAuditoria;
+  protected readonly statusLabel = statusLabel;
+  protected readonly statusBadgeClass = statusBadgeClass;
+  protected readonly motivoRevisaoLabel = motivoRevisaoLabel;
+  protected readonly statusPreliminarLabel = statusPreliminarLabel;
+
+  private protocoloId!: number;
+
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly triagemService = inject(TriagemService);
+  private readonly categoriaService = inject(CategoriaService);
+  private readonly notification = inject(NotificationService);
+  private readonly sanitizer = inject(DomSanitizer);
+
+  ngOnInit(): void {
+    this.protocoloId = Number(this.route.snapshot.paramMap.get('id'));
+    this.categoriaService.listar().subscribe((categorias) => this.categorias.set(categorias));
+
+    this.triagemService.splitScreen(this.protocoloId).subscribe({
+      next: (dados) => {
+        this.dados.set(dados);
+        this.categoriaSelecionada = dados.categoriaId;
+        this.cargaHorariaEditavel = dados.cargaHorariaDeclarada;
+        this.carregando.set(false);
+      },
+      error: () => this.carregando.set(false),
+    });
+  }
+
+  documentoUrlSeguro(): SafeResourceUrl {
+    return this.sanitizer.bypassSecurityTrustResourceUrl(this.dados()?.presignedUrl ?? '');
+  }
+
+  simular(): void {
+    if (!this.categoriaSelecionada || !this.cargaHorariaEditavel) {
+      return;
+    }
+    this.simulando.set(true);
+    this.triagemService
+      .simularRecalculo(this.protocoloId, {
+        categoriaId: this.categoriaSelecionada,
+        cargaHorariaDeclarada: this.cargaHorariaEditavel,
+      })
+      .subscribe({
+        next: (sugestao) => {
+          this.sugestao.set(sugestao);
+          this.simulando.set(false);
+        },
+        error: () => this.simulando.set(false),
+      });
+  }
+
+  decidir(acao: AcaoAuditoria): void {
+    if (acao === AcaoAuditoria.REJEITAR && !this.justificativa.trim()) {
+      this.notification.erro('Informe a justificativa para rejeitar o protocolo.');
+      return;
+    }
+
+    const dadosOriginais = this.dados();
+    const categoriaMudou = this.categoriaSelecionada !== dadosOriginais?.categoriaId;
+    const cargaMudou = this.cargaHorariaEditavel !== dadosOriginais?.cargaHorariaDeclarada;
+
+    this.processando.set(true);
+    this.triagemService
+      .decidir(this.protocoloId, {
+        acao,
+        categoriaId: categoriaMudou ? this.categoriaSelecionada : null,
+        cargaHorariaDeclarada: cargaMudou ? this.cargaHorariaEditavel : null,
+        justificativa: this.justificativa.trim() || null,
+      })
+      .subscribe({
+        next: () => {
+          this.processando.set(false);
+          this.notification.sucesso('Decisão registrada com sucesso.');
+          this.router.navigate(['/coordenacao/triagem']);
+        },
+        error: () => this.processando.set(false),
+      });
+  }
+
+  voltar(): void {
+    this.router.navigate(['/coordenacao/triagem']);
+  }
+
+  protected corStatusPreliminar(status: StatusPreliminarSugestao): string {
+    return status === StatusPreliminarSugestao.SUGERIDO_APROVADO ? 'text-emerald-700' : 'text-orange-700';
+  }
+}

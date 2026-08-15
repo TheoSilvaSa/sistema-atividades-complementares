@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -sS -m 20 \"https://search.maven.org/solrsearch/select?q=g:software.amazon.awssdk+AND+a:bom&core=gav&rows=5&wt=json\" -o /tmp/awssdk.json)",
+      "Read(//tmp/**)",
+      "Bash(sort -u -t. -k2,2n -k3,3n)"
+    ]
+  }
+}

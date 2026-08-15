@@ -1,0 +1,163 @@
+package br.edu.tcc.atividades.service;
+
+import java.math.BigDecimal;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
+import br.edu.tcc.atividades.domain.entity.Documento;
+import br.edu.tcc.atividades.domain.entity.Protocolo;
+import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoAuditoria;
+import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
+import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
+import br.edu.tcc.atividades.dto.request.SimulacaoRecalculoRequest;
+import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
+import br.edu.tcc.atividades.dto.response.SplitScreenResponse;
+import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
+import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
+import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
+import br.edu.tcc.atividades.exception.RegraNegocioException;
+import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
+import br.edu.tcc.atividades.repository.DocumentoRepository;
+import br.edu.tcc.atividades.repository.ProtocoloRepository;
+import br.edu.tcc.atividades.repository.UsuarioRepository;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+public class ProtocoloTriagemService {
+
+    private final ProtocoloRepository protocoloRepository;
+    private final DocumentoRepository documentoRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final CategoriaAtividadeRepository categoriaAtividadeRepository;
+    private final S3Service s3Service;
+    private final RegraCalculoService regraCalculoService;
+    private final AuditoriaService auditoriaService;
+
+    @Transactional(readOnly = true)
+    public Page<TriagemItemResponse> listarTriagem(StatusProtocolo status, Long categoriaId, Pageable pageable) {
+        StatusProtocolo statusFiltro = status != null ? status : StatusProtocolo.AGUARDANDO_AUDITORIA;
+
+        Page<Protocolo> pagina = categoriaId != null
+            ? protocoloRepository.findByStatusAndCategoriaId(statusFiltro, categoriaId, pageable)
+            : protocoloRepository.findByStatus(statusFiltro, pageable);
+
+        return pagina.map(this::mapToTriagemItem);
+    }
+
+    @Transactional(readOnly = true)
+    public SplitScreenResponse splitScreen(Long protocoloId) {
+        Protocolo protocolo = buscarProtocolo(protocoloId);
+        Documento documento = buscarDocumento(protocoloId);
+        String presignedUrl = s3Service.gerarPresignedUrl(documento.getPath());
+
+        return new SplitScreenResponse(
+            protocolo.getId(),
+            presignedUrl,
+            protocolo.getAluno().getNome(),
+            protocolo.getCategoria().getId(),
+            protocolo.getCategoria().getNome(),
+            protocolo.getStatus(),
+            protocolo.getMotivoRevisao(),
+            documento.getInstituicaoEmissora(),
+            documento.getDataEvento(),
+            documento.getCargaHorariaDocumento(),
+            documento.getConfiancaOcr());
+    }
+
+    @Transactional(readOnly = true)
+    public SugestaoAproveitamentoResponse simularRecalculo(Long protocoloId, SimulacaoRecalculoRequest request) {
+        Protocolo protocolo = buscarProtocolo(protocoloId);
+        return regraCalculoService.calcular(
+            protocolo.getAluno().getId(), request.categoriaId(), request.cargaHorariaDeclarada());
+    }
+
+    @Transactional
+    public ProtocoloResponse decidir(Long protocoloId, DecisaoAuditoriaRequest request, String emailCoordenador,
+                                      HttpServletRequest httpRequest) {
+        Protocolo protocolo = buscarProtocolo(protocoloId);
+        Usuario coordenador = usuarioRepository.findByEmail(emailCoordenador)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado: " + emailCoordenador));
+
+        AcaoAuditoria acao = request.acao();
+
+        if (acao == AcaoAuditoria.REJEITAR && !StringUtils.hasText(request.justificativa())) {
+            throw new RegraNegocioException("Justificativa é obrigatória para rejeitar um protocolo.");
+        }
+
+        if (acao == AcaoAuditoria.CANCELAR) {
+            auditoriaService.registrar(coordenador, protocolo, acao, request.justificativa(), httpRequest);
+            return ProtocoloMapper.toResponse(protocolo);
+        }
+
+        Long categoriaFinalId = request.categoriaId() != null ? request.categoriaId() : protocolo.getCategoria().getId();
+        Integer cargaFinal = request.cargaHorariaDeclarada() != null
+            ? request.cargaHorariaDeclarada()
+            : protocolo.getCargaHorariaDeclarada();
+
+        if (request.categoriaId() != null) {
+            CategoriaAtividade novaCategoria = categoriaAtividadeRepository.findById(categoriaFinalId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Categoria não encontrada: id=" + categoriaFinalId));
+            protocolo.setCategoria(novaCategoria);
+        }
+        if (request.cargaHorariaDeclarada() != null) {
+            protocolo.setCargaHorariaDeclarada(cargaFinal);
+        }
+
+        if (acao == AcaoAuditoria.APROVAR) {
+            SugestaoAproveitamentoResponse sugestao = regraCalculoService.calcular(
+                protocolo.getAluno().getId(), categoriaFinalId, cargaFinal);
+            protocolo.setCargaHorariaAproveitada(sugestao.horasAproveitaveisSugeridas());
+            protocolo.setStatus(StatusProtocolo.APROVADO);
+        } else {
+            protocolo.setCargaHorariaAproveitada(BigDecimal.ZERO);
+            protocolo.setStatus(StatusProtocolo.REJEITADO);
+        }
+
+        protocolo.setJustificativaDecisao(request.justificativa());
+        protocolo.setAvaliadoPor(coordenador);
+
+        Documento documento = buscarDocumento(protocoloId);
+        String extensao = s3Service.extrairExtensao(documento.getNomeArquivoOriginal());
+        String novoPath = s3Service.moverParaProcessados(
+            documento.getPath(), protocolo.getAluno().getId(), protocolo.getId(), documento.getHashSha256(), extensao);
+        documento.setPath(novoPath);
+        documentoRepository.save(documento);
+
+        protocoloRepository.save(protocolo);
+
+        auditoriaService.registrar(coordenador, protocolo, acao, request.justificativa(), httpRequest);
+
+        return ProtocoloMapper.toResponse(protocolo);
+    }
+
+    private Protocolo buscarProtocolo(Long id) {
+        return protocoloRepository.findById(id)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Protocolo não encontrado: id=" + id));
+    }
+
+    private Documento buscarDocumento(Long protocoloId) {
+        return documentoRepository.findByProtocoloId(protocoloId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Documento não encontrado para o protocolo: id=" + protocoloId));
+    }
+
+    private TriagemItemResponse mapToTriagemItem(Protocolo protocolo) {
+        return new TriagemItemResponse(
+            protocolo.getId(),
+            protocolo.getAluno().getNome(),
+            protocolo.getAluno().getMatricula(),
+            protocolo.getCategoria().getNome(),
+            protocolo.getStatus(),
+            protocolo.getMotivoRevisao(),
+            protocolo.getCargaHorariaDeclarada(),
+            protocolo.getCargaHorariaAproveitada(),
+            protocolo.getDataEnvio());
+    }
+}

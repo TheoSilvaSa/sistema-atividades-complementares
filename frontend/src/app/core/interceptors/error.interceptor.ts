@@ -1,0 +1,35 @@
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { catchError, throwError } from 'rxjs';
+
+import { ProblemDetail } from '../models/problem-detail';
+import { AuthService } from '../services/auth.service';
+import { NotificationService } from '../services/notification.service';
+
+export const errorInterceptor: HttpInterceptorFn = (req, next) => {
+  const notification = inject(NotificationService);
+  const authService = inject(AuthService);
+  const router = inject(Router);
+
+  return next(req).pipe(
+    catchError((error: HttpErrorResponse) => {
+      const problem = error.error as ProblemDetail | undefined;
+      const mensagemBase = problem?.detail ?? 'Ocorreu um erro inesperado. Tente novamente.';
+
+      if (error.status === 401 && !req.url.includes('/auth/login')) {
+        const eraPortalCoordenacao = router.url.startsWith('/coordenacao');
+        authService.logout();
+        notification.erro('Sua sessão expirou. Faça login novamente.');
+        router.navigate([eraPortalCoordenacao ? '/coordenacao/login' : '/login']);
+      } else if (problem?.errors && Object.keys(problem.errors).length > 0) {
+        const detalhes = Object.values(problem.errors).join(' ');
+        notification.erro(`${mensagemBase} ${detalhes}`.trim());
+      } else {
+        notification.erro(mensagemBase);
+      }
+
+      return throwError(() => error);
+    }),
+  );
+};
