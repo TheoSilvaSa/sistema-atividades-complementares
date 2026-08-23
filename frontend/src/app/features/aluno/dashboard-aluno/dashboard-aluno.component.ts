@@ -14,7 +14,7 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
       <div class="rounded-2xl bg-white p-6 shadow-sm">
         <div class="mb-2 flex items-baseline justify-between">
           <span class="text-sm font-medium text-slate-700">Horas validadas</span>
-          <span class="text-sm text-slate-500">{{ d.totalHorasAproveitadas }}h de {{ d.cargaHorariaTotalCurricular }}h exigidas</span>
+          <span class="text-sm text-slate-500">{{ d.totalHorasAproveitadas }}h de {{ d.cargaHorariaComplementarExigida }}h exigidas</span>
         </div>
         <div class="h-4 w-full overflow-hidden rounded-full bg-slate-100">
           <div

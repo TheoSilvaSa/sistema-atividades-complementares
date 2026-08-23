@@ -29,7 +29,7 @@ app:
     prefix-resultados: resultados/
     presigned-url-expiration-seconds: ${S3_PRESIGNED_URL_EXPIRATION_SECONDS:300}
   textract:
-    timeout-ms: ${TEXTRACT_TIMEOUT_MS:5000}
+    timeout-ms: ${TEXTRACT_TIMEOUT_MS:10000}
     min-confidence: ${TEXTRACT_MIN_CONFIDENCE:80.0}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}

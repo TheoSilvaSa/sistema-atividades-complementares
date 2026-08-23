@@ -8,10 +8,10 @@ import { CursoRequest, CursoResponse } from '../../../core/models/dto';
 interface FormularioCurso {
   id: number | null;
   nome: string;
-  cargaHorariaTotalCurricular: number | null;
+  cargaHorariaComplementarExigida: number | null;
 }
 
-const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaTotalCurricular: null };
+const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaComplementarExigida: null };
 
 @Component({
   selector: 'app-cursos',
@@ -19,7 +19,9 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaTota
   imports: [FormsModule],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Cursos</h1>
-    <p class="mb-6 text-sm text-slate-500">Configure a carga horária total curricular exigida por curso.</p>
+    <p class="mb-6 text-sm text-slate-500">
+      Configure, por curso, a meta de horas de Atividades Complementares exigida para colação de grau (ex.: 100h).
+    </p>
 
     <div class="mb-6 rounded-2xl bg-white p-5 shadow-sm">
       <h2 class="mb-3 text-sm font-semibold text-slate-700">{{ formulario.id ? 'Editar curso' : 'Novo curso' }}</h2>
@@ -29,13 +31,16 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaTota
           placeholder="Nome do curso"
           [(ngModel)]="formulario.nome"
         />
-        <input
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          type="number"
-          min="1"
-          placeholder="Carga horária total (h)"
-          [(ngModel)]="formulario.cargaHorariaTotalCurricular"
-        />
+        <div>
+          <input
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            type="number"
+            min="1"
+            placeholder="Horas Complementares Exigidas (h)"
+            [(ngModel)]="formulario.cargaHorariaComplementarExigida"
+          />
+          <p class="mt-1 text-xs text-slate-400">Meta de Atividades Complementares para colação de grau, não a carga horária total do curso.</p>
+        </div>
       </div>
       <div class="mt-3 flex gap-2">
         <button
@@ -59,7 +64,7 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaTota
         <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
           <tr>
             <th class="px-4 py-3">Nome</th>
-            <th class="px-4 py-3">Carga horária total curricular</th>
+            <th class="px-4 py-3">Horas Complementares Exigidas</th>
             <th class="px-4 py-3"></th>
           </tr>
         </thead>
@@ -67,7 +72,7 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaTota
           @for (curso of cursos(); track curso.id) {
             <tr>
               <td class="px-4 py-3 font-medium text-slate-800">{{ curso.nome }}</td>
-              <td class="px-4 py-3 text-slate-600">{{ curso.cargaHorariaTotalCurricular }}h</td>
+              <td class="px-4 py-3 text-slate-600">{{ curso.cargaHorariaComplementarExigida }}h</td>
               <td class="px-4 py-3 text-right">
                 <button type="button" class="text-blue-600 hover:underline" (click)="editar(curso)">Editar</button>
               </td>
@@ -95,7 +100,11 @@ export class CursosComponent implements OnInit {
   }
 
   editar(curso: CursoResponse): void {
-    this.formulario = { id: curso.id, nome: curso.nome, cargaHorariaTotalCurricular: curso.cargaHorariaTotalCurricular };
+    this.formulario = {
+      id: curso.id,
+      nome: curso.nome,
+      cargaHorariaComplementarExigida: curso.cargaHorariaComplementarExigida,
+    };
   }
 
   limparFormulario(): void {
@@ -103,14 +112,14 @@ export class CursosComponent implements OnInit {
   }
 
   salvar(): void {
-    if (!this.formulario.nome || !this.formulario.cargaHorariaTotalCurricular) {
+    if (!this.formulario.nome || !this.formulario.cargaHorariaComplementarExigida) {
       this.notification.erro('Preencha todos os campos do curso.');
       return;
     }
 
     const request: CursoRequest = {
       nome: this.formulario.nome,
-      cargaHorariaTotalCurricular: this.formulario.cargaHorariaTotalCurricular,
+      cargaHorariaComplementarExigida: this.formulario.cargaHorariaComplementarExigida,
     };
 
     this.salvando.set(true);

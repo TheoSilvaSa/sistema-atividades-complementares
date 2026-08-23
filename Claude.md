@@ -82,7 +82,7 @@ Ciclo de vida dos certificados/protocolos no banco PostgreSQL e no Spring Boot:
 
 &#x20; 3. Divergência nos dados do aluno.
 
-&#x20; 4. Timeout de 5s ou indisponibilidade na API do Amazon Textract (RNF09 - Fallback).
+&#x20; 4. Timeout de 10s ou indisponibilidade na API do Amazon Textract (RNF09 - Fallback).
 
 
 

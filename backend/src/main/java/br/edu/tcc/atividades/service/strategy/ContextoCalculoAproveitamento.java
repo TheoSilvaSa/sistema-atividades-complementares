@@ -9,6 +9,6 @@ public record ContextoCalculoAproveitamento(
     CategoriaAtividade categoria,
     BigDecimal horasAcumuladasNaCategoria,
     BigDecimal horasAcumuladasTotalCurso,
-    Integer cargaHorariaTotalCurricular
+    Integer cargaHorariaComplementarExigida
 ) {
 }

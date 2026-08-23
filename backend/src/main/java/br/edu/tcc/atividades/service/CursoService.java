@@ -26,7 +26,7 @@ public class CursoService {
     public CursoResponse criar(CursoRequest request) {
         Curso curso = Curso.builder()
             .nome(request.nome())
-            .cargaHorariaTotalCurricular(request.cargaHorariaTotalCurricular())
+            .cargaHorariaComplementarExigida(request.cargaHorariaComplementarExigida())
             .build();
         return mapToResponse(cursoRepository.save(curso));
     }
@@ -35,11 +35,11 @@ public class CursoService {
         Curso curso = cursoRepository.findById(id)
             .orElseThrow(() -> new RecursoNaoEncontradoException("Curso não encontrado: id=" + id));
         curso.setNome(request.nome());
-        curso.setCargaHorariaTotalCurricular(request.cargaHorariaTotalCurricular());
+        curso.setCargaHorariaComplementarExigida(request.cargaHorariaComplementarExigida());
         return mapToResponse(cursoRepository.save(curso));
     }
 
     private CursoResponse mapToResponse(Curso curso) {
-        return new CursoResponse(curso.getId(), curso.getNome(), curso.getCargaHorariaTotalCurricular());
+        return new CursoResponse(curso.getId(), curso.getNome(), curso.getCargaHorariaComplementarExigida());
     }
 }

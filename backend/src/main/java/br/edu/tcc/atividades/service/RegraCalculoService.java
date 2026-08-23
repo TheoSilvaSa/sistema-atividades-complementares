@@ -51,19 +51,19 @@ public class RegraCalculoService {
             protocoloRepository.somarHorasAprovadasPorCategoria(alunoId, categoriaId, StatusProtocolo.APROVADO), BigDecimal.ZERO);
         BigDecimal horasAcumuladasTotalCurso = Objects.requireNonNullElse(
             protocoloRepository.somarHorasAprovadasPorAluno(alunoId, StatusProtocolo.APROVADO), BigDecimal.ZERO);
-        Integer cargaHorariaTotalCurricular = aluno.getCurso().getCargaHorariaTotalCurricular();
+        Integer cargaHorariaComplementarExigida = aluno.getCurso().getCargaHorariaComplementarExigida();
 
-        if (cargaHorariaTotalCurricular == null || cargaHorariaTotalCurricular <= 0) {
+        if (cargaHorariaComplementarExigida == null || cargaHorariaComplementarExigida <= 0) {
             throw new RegraNegocioException(
-                "Curso do aluno '" + aluno.getNome() + "' não possui carga horária total curricular configurada.");
+                "Curso do aluno '" + aluno.getNome() + "' não possui carga horária complementar exigida configurada.");
         }
 
         ContextoCalculoAproveitamento contexto = new ContextoCalculoAproveitamento(
-            cargaHorariaLida, categoria, horasAcumuladasNaCategoria, horasAcumuladasTotalCurso, cargaHorariaTotalCurricular);
+            cargaHorariaLida, categoria, horasAcumuladasNaCategoria, horasAcumuladasTotalCurso, cargaHorariaComplementarExigida);
 
         ResultadoCalculoCategoria resultadoCategoria = regraAproveitamentoStrategy.calcular(contexto);
 
-        BigDecimal saldoCurricularAntes = BigDecimal.valueOf(cargaHorariaTotalCurricular)
+        BigDecimal saldoCurricularAntes = BigDecimal.valueOf(cargaHorariaComplementarExigida)
             .subtract(horasAcumuladasTotalCurso)
             .max(BigDecimal.ZERO);
         boolean cargaCurricularAtingida = saldoCurricularAntes.compareTo(BigDecimal.ZERO) <= 0;
@@ -76,7 +76,7 @@ public class RegraCalculoService {
             .subtract(horasAcumuladasNaCategoria)
             .subtract(horasAproveitaveisFinal)
             .max(BigDecimal.ZERO);
-        BigDecimal saldoRestanteCurso = BigDecimal.valueOf(cargaHorariaTotalCurricular)
+        BigDecimal saldoRestanteCurso = BigDecimal.valueOf(cargaHorariaComplementarExigida)
             .subtract(horasAcumuladasTotalCurso)
             .subtract(horasAproveitaveisFinal)
             .max(BigDecimal.ZERO);

@@ -78,7 +78,7 @@ class CertificadoIntegrationTest {
     void setUp() {
         Curso curso = cursoRepository.save(Curso.builder()
             .nome("Curso Teste Certificado")
-            .cargaHorariaTotalCurricular(200)
+            .cargaHorariaComplementarExigida(200)
             .build());
 
         categoria = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
@@ -105,7 +105,7 @@ class CertificadoIntegrationTest {
 
     @Test
     void upload_deveCriarProtocoloAguardandoAuditoriaQuandoOcrOk() throws Exception {
-        when(textractService.analisarDocumento(any(), any())).thenReturn(
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(
             new TextractExtractionResult("Instituto X", LocalDate.now(), 40, new BigDecimal("95.00"), null));
 
         mockMvc.perform(multipart("/api/aluno/certificados")
@@ -119,7 +119,7 @@ class CertificadoIntegrationTest {
 
     @Test
     void upload_deveCriarProtocoloRevisaoNecessariaQuandoTextractIndisponivel() throws Exception {
-        when(textractService.analisarDocumento(any(), any())).thenReturn(TextractExtractionResult.indisponivel());
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(TextractExtractionResult.indisponivel());
 
         mockMvc.perform(multipart("/api/aluno/certificados")
                 .file(arquivoTeste())
@@ -133,7 +133,7 @@ class CertificadoIntegrationTest {
     @Test
     void upload_deveRetornar409QuandoHashJaExisteParaOutroDocumento() throws Exception {
         when(s3Service.calcularHashSha256(any())).thenReturn("hash-duplicado-fixo");
-        when(textractService.analisarDocumento(any(), any())).thenReturn(
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(
             new TextractExtractionResult("Instituto X", LocalDate.now(), 40, new BigDecimal("95.00"), null));
 
         mockMvc.perform(multipart("/api/aluno/certificados")
@@ -189,7 +189,7 @@ class CertificadoIntegrationTest {
     void dashboard_deveRetornarProgressoDoAluno() throws Exception {
         mockMvc.perform(get("/api/aluno/dashboard").header("Authorization", "Bearer " + tokenAluno))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.cargaHorariaTotalCurricular").value(200));
+            .andExpect(jsonPath("$.cargaHorariaComplementarExigida").value(200));
     }
 
     private MockMultipartFile arquivoTeste() {

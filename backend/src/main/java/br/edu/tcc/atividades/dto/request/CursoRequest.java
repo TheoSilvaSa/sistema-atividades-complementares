@@ -11,8 +11,8 @@ public record CursoRequest(
     @Size(max = 150, message = "Nome deve ter no máximo 150 caracteres")
     String nome,
 
-    @NotNull(message = "Carga horária total curricular é obrigatória")
-    @Positive(message = "Carga horária total curricular deve ser positiva")
-    Integer cargaHorariaTotalCurricular
+    @NotNull(message = "Carga horária complementar exigida é obrigatória")
+    @Positive(message = "Carga horária complementar exigida deve ser positiva")
+    Integer cargaHorariaComplementarExigida
 ) {
 }

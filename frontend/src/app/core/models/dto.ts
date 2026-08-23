@@ -35,7 +35,7 @@ export interface AtivarCategoriaRequest {
 
 export interface CursoRequest {
   nome: string;
-  cargaHorariaTotalCurricular: number;
+  cargaHorariaComplementarExigida: number;
 }
 
 // Responses
@@ -57,7 +57,7 @@ export interface UsuarioResponse {
 export interface CursoResponse {
   id: number;
   nome: string;
-  cargaHorariaTotalCurricular: number;
+  cargaHorariaComplementarExigida: number;
 }
 
 export interface CategoriaResponse {
@@ -98,7 +98,7 @@ export interface HorasPorCategoriaResponse {
 }
 
 export interface DashboardAlunoResponse {
-  cargaHorariaTotalCurricular: number;
+  cargaHorariaComplementarExigida: number;
   totalHorasAproveitadas: number;
   percentualConcluido: number;
   distribuicaoPorCategoria: HorasPorCategoriaResponse[];

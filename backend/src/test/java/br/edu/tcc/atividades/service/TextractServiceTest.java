@@ -32,11 +32,13 @@ class TextractServiceTest {
     private TextractClient textractClient;
     private TextractService textractService;
 
+    private static final String CONTENT_TYPE = "image/png";
+
     @BeforeEach
     void setUp() {
         textractClient = mock(TextractClient.class);
         TextractProperties properties = new TextractProperties(5000, 80.0);
-        textractService = new TextractService(textractClient, properties);
+        textractService = new TextractService(textractClient, properties, new PdfConversaoService());
     }
 
     @Test
@@ -49,7 +51,7 @@ class TextractServiceTest {
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
-        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), "Joao da Silva");
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, "Joao da Silva");
 
         assertThat(resultado.motivoRevisao()).isNull();
         assertThat(resultado.instituicaoEmissora()).isEqualTo("Instituto Exemplo");
@@ -66,7 +68,7 @@ class TextractServiceTest {
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
-        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), null);
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
 
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.BAIXA_CONFIANCA_OCR);
     }
@@ -79,7 +81,7 @@ class TextractServiceTest {
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
-        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), null);
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
 
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.CARGA_HORARIA_NAO_IDENTIFICADA);
         assertThat(resultado.cargaHorariaDeclarada()).isNull();
@@ -95,7 +97,7 @@ class TextractServiceTest {
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
-        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), "Joao da Silva");
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, "Joao da Silva");
 
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.DIVERGENCIA_DADOS_ALUNO);
     }
@@ -105,7 +107,7 @@ class TextractServiceTest {
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class)))
             .thenThrow(SdkClientException.create("Timeout simulado"));
 
-        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), null);
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
 
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.TEXTRACT_INDISPONIVEL);
         assertThat(resultado.instituicaoEmissora()).isNull();

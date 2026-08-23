@@ -41,13 +41,13 @@ public class CoordenacaoDashboardService {
     }
 
     private boolean estaApto(Usuario aluno) {
-        Integer cargaHorariaTotalCurricular = aluno.getCurso().getCargaHorariaTotalCurricular();
-        if (cargaHorariaTotalCurricular == null || cargaHorariaTotalCurricular <= 0) {
+        Integer cargaHorariaComplementarExigida = aluno.getCurso().getCargaHorariaComplementarExigida();
+        if (cargaHorariaComplementarExigida == null || cargaHorariaComplementarExigida <= 0) {
             return false;
         }
         BigDecimal totalAprovado = Objects.requireNonNullElse(
             protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO);
-        BigDecimal cargaTotal = BigDecimal.valueOf(cargaHorariaTotalCurricular);
-        return totalAprovado.compareTo(cargaTotal) >= 0;
+        BigDecimal cargaExigida = BigDecimal.valueOf(cargaHorariaComplementarExigida);
+        return totalAprovado.compareTo(cargaExigida) >= 0;
     }
 }

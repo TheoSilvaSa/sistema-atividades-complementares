@@ -31,6 +31,6 @@ public class Curso {
     @Column(nullable = false, length = 150)
     private String nome;
 
-    @Column(name = "carga_horaria_total_curricular", nullable = false)
-    private Integer cargaHorariaTotalCurricular;
+    @Column(name = "carga_horaria_complementar_exigida", nullable = false)
+    private Integer cargaHorariaComplementarExigida;
 }

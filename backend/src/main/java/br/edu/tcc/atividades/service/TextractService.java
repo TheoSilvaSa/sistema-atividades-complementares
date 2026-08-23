@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import br.edu.tcc.atividades.config.TextractProperties;
 import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.textract.TextractClient;
@@ -34,6 +35,7 @@ import software.amazon.awssdk.services.textract.model.QueriesConfig;
 import software.amazon.awssdk.services.textract.model.Query;
 import software.amazon.awssdk.services.textract.model.RelationshipType;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TextractService {
@@ -42,6 +44,7 @@ public class TextractService {
     private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
     private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
     private static final String ALIAS_NOME_ALUNO = "NOME_ALUNO";
+    private static final String CONTENT_TYPE_PDF = "application/pdf";
 
     private static final Pattern DIGITOS = Pattern.compile("\\d+");
     private static final List<DateTimeFormatter> FORMATOS_DATA = List.of(
@@ -51,12 +54,19 @@ public class TextractService {
 
     private final TextractClient textractClient;
     private final TextractProperties textractProperties;
+    private final PdfConversaoService pdfConversaoService;
 
-    public TextractExtractionResult analisarDocumento(byte[] conteudo, String nomeAlunoEsperado) {
+    public TextractExtractionResult analisarDocumento(byte[] conteudo, String contentType, String nomeAlunoEsperado) {
+        byte[] conteudoParaAnalise = CONTENT_TYPE_PDF.equalsIgnoreCase(contentType)
+            ? pdfConversaoService.converterPrimeiraPaginaParaPng(conteudo)
+            : conteudo;
+
         AnalyzeDocumentResponse response;
         try {
-            response = textractClient.analyzeDocument(montarRequisicao(conteudo));
+            response = textractClient.analyzeDocument(montarRequisicao(conteudoParaAnalise));
         } catch (SdkException ex) {
+            log.warn("Falha ao chamar o Amazon Textract ({}): {}. Encaminhando protocolo para revisão manual.",
+                ex.getClass().getSimpleName(), ex.getMessage(), ex);
             return TextractExtractionResult.indisponivel();
         }
 
@@ -84,23 +94,25 @@ public class TextractService {
             .featureTypes(FeatureType.QUERIES)
             .queriesConfig(QueriesConfig.builder()
                 .queries(List.of(
+                    // Textos de query em ASCII puro: o Textract (AnalyzeDocument/QUERIES) rejeita
+                    // caracteres acentuados com InvalidParameterException (HTTP 400).
                     Query.builder()
-                        .text("Qual é o nome da instituição emissora do certificado?")
+                        .text("Qual e o nome da instituicao emissora do certificado?")
                         .alias(ALIAS_INSTITUICAO)
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual é a data do evento?")
+                        .text("Qual e a data do evento?")
                         .alias(ALIAS_DATA_EVENTO)
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual é a carga horária declarada em horas?")
+                        .text("Qual e a carga horaria declarada em horas?")
                         .alias(ALIAS_CARGA_HORARIA)
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual é o nome do aluno participante?")
+                        .text("Qual e o nome do aluno participante?")
                         .alias(ALIAS_NOME_ALUNO)
                         .pages(List.of("1"))
                         .build()

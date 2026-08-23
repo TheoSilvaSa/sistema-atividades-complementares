@@ -57,7 +57,7 @@ class AuthenticationIntegrationTest {
     void setUp() {
         Curso curso = cursoRepository.save(Curso.builder()
             .nome("Curso Teste Auth")
-            .cargaHorariaTotalCurricular(200)
+            .cargaHorariaComplementarExigida(200)
             .build());
 
         aluno = usuarioRepository.save(Usuario.builder()

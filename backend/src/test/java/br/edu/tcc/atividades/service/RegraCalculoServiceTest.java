@@ -178,11 +178,11 @@ class RegraCalculoServiceTest {
             .build();
     }
 
-    private Usuario aluno(int cargaHorariaTotalCurricular) {
+    private Usuario aluno(int cargaHorariaComplementarExigida) {
         Curso curso = Curso.builder()
             .id(5L)
             .nome("Ciência da Computação")
-            .cargaHorariaTotalCurricular(cargaHorariaTotalCurricular)
+            .cargaHorariaComplementarExigida(cargaHorariaComplementarExigida)
             .build();
 
         return Usuario.builder()

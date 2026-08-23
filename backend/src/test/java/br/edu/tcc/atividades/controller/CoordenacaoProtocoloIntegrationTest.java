@@ -89,7 +89,7 @@ class CoordenacaoProtocoloIntegrationTest {
     void setUp() {
         Curso curso = cursoRepository.save(Curso.builder()
             .nome("Curso Teste Protocolo")
-            .cargaHorariaTotalCurricular(200)
+            .cargaHorariaComplementarExigida(200)
             .build());
 
         CategoriaAtividade categoria = categoriaAtividadeRepository.save(CategoriaAtividade.builder()

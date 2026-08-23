@@ -67,7 +67,7 @@ public class CertificadoService {
         byte[] conteudoParaOcr = imagemPreProcessamentoService.preProcessar(conteudo, contentType);
         String keyAProcessar = s3Service.uploadParaProcessar(conteudo, arquivo.getOriginalFilename(), contentType);
 
-        TextractExtractionResult resultadoOcr = textractService.analisarDocumento(conteudoParaOcr, aluno.getNome());
+        TextractExtractionResult resultadoOcr = textractService.analisarDocumento(conteudoParaOcr, contentType, aluno.getNome());
 
         StatusProtocolo status = resultadoOcr.motivoRevisao() != null
             ? StatusProtocolo.REVISAO_NECESSARIA
@@ -112,19 +112,20 @@ public class CertificadoService {
             throw new RegraNegocioException("Aluno '" + aluno.getNome() + "' não possui curso vinculado.");
         }
 
-        Integer cargaTotal = aluno.getCurso().getCargaHorariaTotalCurricular();
+        Integer cargaHorariaComplementarExigida = aluno.getCurso().getCargaHorariaComplementarExigida();
         BigDecimal totalAproveitado = Objects.requireNonNullElse(
             protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO);
 
-        BigDecimal percentualConcluido = cargaTotal == null || cargaTotal <= 0
+        BigDecimal percentualConcluido = cargaHorariaComplementarExigida == null || cargaHorariaComplementarExigida <= 0
             ? BigDecimal.ZERO
             : totalAproveitado.multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(cargaTotal), 2, RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(cargaHorariaComplementarExigida), 2, RoundingMode.HALF_UP);
 
         List<HorasPorCategoriaResponse> distribuicaoPorCategoria = Objects.requireNonNullElse(
             protocoloRepository.somarHorasAprovadasPorCategoriaAgrupado(aluno.getId(), StatusProtocolo.APROVADO), List.of());
 
-        return new DashboardAlunoResponse(cargaTotal, totalAproveitado, percentualConcluido, distribuicaoPorCategoria);
+        return new DashboardAlunoResponse(
+            cargaHorariaComplementarExigida, totalAproveitado, percentualConcluido, distribuicaoPorCategoria);
     }
 
     private void validarArquivo(MultipartFile arquivo) {
