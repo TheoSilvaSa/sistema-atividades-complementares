@@ -31,6 +31,8 @@ import br.edu.tcc.atividades.domain.entity.Documento;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoAuditoria;
+import br.edu.tcc.atividades.domain.enums.EixoAcademico;
+import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
@@ -95,6 +97,8 @@ class CoordenacaoProtocoloIntegrationTest {
         CategoriaAtividade categoria = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
             .nome("Monitoria")
             .tetoHoras(100)
+            .eixoAcademico(EixoAcademico.EXTENSAO)
+            .modoCalculo(ModoCalculoCategoria.PERCENTUAL)
             .percentualAproveitamento(new BigDecimal("50.00"))
             .ativa(true)
             .build());

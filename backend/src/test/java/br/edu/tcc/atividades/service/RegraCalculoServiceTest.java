@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Curso;
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.EixoAcademico;
+import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.domain.enums.StatusPreliminarSugestao;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
@@ -119,6 +121,30 @@ class RegraCalculoServiceTest {
     }
 
     @Test
+    void calcular_deveSinalizarAbaixoDoMinimoExigidoParaCategoriaDeHorasFixas() {
+        mockarCategoria(categoriaHorasFixas(30, 30, BigDecimal.valueOf(30)));
+        mockarAluno(aluno(200));
+        mockarAcumulados(BigDecimal.ZERO, BigDecimal.ZERO);
+
+        SugestaoAproveitamentoResponse resposta = regraCalculoService.calcular(ALUNO_ID, CATEGORIA_ID, 20);
+
+        assertThat(resposta.statusPreliminar()).isEqualTo(StatusPreliminarSugestao.ABAIXO_DO_MINIMO_EXIGIDO);
+        assertThat(resposta.horasAproveitaveisSugeridas()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void calcular_deveAtribuirHorasFixasQuandoPisoAtingido() {
+        mockarCategoria(categoriaHorasFixas(30, 30, BigDecimal.valueOf(30)));
+        mockarAluno(aluno(200));
+        mockarAcumulados(BigDecimal.ZERO, BigDecimal.ZERO);
+
+        SugestaoAproveitamentoResponse resposta = regraCalculoService.calcular(ALUNO_ID, CATEGORIA_ID, 30);
+
+        assertThat(resposta.statusPreliminar()).isEqualTo(StatusPreliminarSugestao.SUGERIDO_APROVADO);
+        assertThat(resposta.horasAproveitaveisSugeridas()).isEqualByComparingTo("30.00");
+    }
+
+    @Test
     void calcular_deveLancarExcecaoQuandoCategoriaNaoExiste() {
         when(categoriaAtividadeRepository.findById(CATEGORIA_ID)).thenReturn(Optional.empty());
 
@@ -173,8 +199,23 @@ class RegraCalculoServiceTest {
             .id(CATEGORIA_ID)
             .nome("Monitoria")
             .tetoHoras(tetoHoras)
+            .eixoAcademico(EixoAcademico.EXTENSAO)
+            .modoCalculo(ModoCalculoCategoria.PERCENTUAL)
             .percentualAproveitamento(new BigDecimal(percentual))
             .ativa(ativa)
+            .build();
+    }
+
+    private CategoriaAtividade categoriaHorasFixas(int tetoHoras, int horasMinimas, BigDecimal horasFixas) {
+        return CategoriaAtividade.builder()
+            .id(CATEGORIA_ID)
+            .nome("Monitoria Acadêmica")
+            .tetoHoras(tetoHoras)
+            .eixoAcademico(EixoAcademico.ENSINO)
+            .modoCalculo(ModoCalculoCategoria.HORAS_FIXAS)
+            .horasFixasPorComprovante(horasFixas)
+            .horasMinimasComprovante(horasMinimas)
+            .ativa(true)
             .build();
     }
 

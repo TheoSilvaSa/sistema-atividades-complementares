@@ -70,7 +70,8 @@ public class RegraCalculoService {
 
         BigDecimal horasAproveitaveisFinal = resultadoCategoria.horasAproveitaveis().min(saldoCurricularAntes);
 
-        StatusPreliminarSugestao status = determinarStatus(resultadoCategoria.tetoCategoriaExcedido(), cargaCurricularAtingida);
+        StatusPreliminarSugestao status = determinarStatus(
+            resultadoCategoria.abaixoDoPiso(), resultadoCategoria.tetoCategoriaExcedido(), cargaCurricularAtingida);
 
         BigDecimal saldoRestanteCategoria = BigDecimal.valueOf(categoria.getTetoHoras())
             .subtract(horasAcumuladasNaCategoria)
@@ -84,7 +85,11 @@ public class RegraCalculoService {
         return new SugestaoAproveitamentoResponse(horasAproveitaveisFinal, status, saldoRestanteCategoria, saldoRestanteCurso);
     }
 
-    private StatusPreliminarSugestao determinarStatus(boolean tetoCategoriaExcedido, boolean cargaCurricularAtingida) {
+    private StatusPreliminarSugestao determinarStatus(boolean abaixoDoPiso, boolean tetoCategoriaExcedido,
+                                                        boolean cargaCurricularAtingida) {
+        if (abaixoDoPiso) {
+            return StatusPreliminarSugestao.ABAIXO_DO_MINIMO_EXIGIDO;
+        }
         if (tetoCategoriaExcedido) {
             return StatusPreliminarSugestao.TETO_CATEGORIA_EXCEDIDO;
         }

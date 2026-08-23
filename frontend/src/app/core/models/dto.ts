@@ -1,4 +1,4 @@
-import { AcaoAuditoria, MotivoRevisao, Role, StatusPreliminarSugestao, StatusProtocolo } from './enums';
+import { AcaoAuditoria, EixoAcademico, ModoCalculoCategoria, MotivoRevisao, Role, StatusPreliminarSugestao, StatusProtocolo } from './enums';
 
 // Requests
 
@@ -26,7 +26,12 @@ export interface SimulacaoRecalculoRequest {
 export interface CategoriaRequest {
   nome: string;
   tetoHoras: number;
-  percentualAproveitamento: number;
+  eixoAcademico: EixoAcademico;
+  modoCalculo: ModoCalculoCategoria;
+  percentualAproveitamento: number | null;
+  horasFixasPorComprovante: number | null;
+  horasMinimasComprovante: number | null;
+  horasMaximasComprovante: number | null;
 }
 
 export interface AtivarCategoriaRequest {
@@ -64,7 +69,12 @@ export interface CategoriaResponse {
   id: number;
   nome: string;
   tetoHoras: number;
-  percentualAproveitamento: number;
+  eixoAcademico: EixoAcademico;
+  modoCalculo: ModoCalculoCategoria;
+  percentualAproveitamento: number | null;
+  horasFixasPorComprovante: number | null;
+  horasMinimasComprovante: number | null;
+  horasMaximasComprovante: number | null;
   ativa: boolean;
 }
 

@@ -27,6 +27,7 @@ const MOTIVO_REVISAO_LABELS: Record<MotivoRevisao, string> = {
 
 const STATUS_PRELIMINAR_LABELS: Record<StatusPreliminarSugestao, string> = {
   [StatusPreliminarSugestao.SUGERIDO_APROVADO]: 'Sugerido Aprovado',
+  [StatusPreliminarSugestao.ABAIXO_DO_MINIMO_EXIGIDO]: 'Atenção: Carga Horária Abaixo do Mínimo Exigido',
   [StatusPreliminarSugestao.TETO_CATEGORIA_EXCEDIDO]: 'Atenção: Teto da Categoria Excedido',
   [StatusPreliminarSugestao.CARGA_CURRICULAR_ATINGIDA]: 'Carga Horária Curricular Atingida',
 };

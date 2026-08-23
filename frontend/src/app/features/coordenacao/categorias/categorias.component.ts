@@ -4,15 +4,42 @@ import { FormsModule } from '@angular/forms';
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaRequest, CategoriaResponse } from '../../../core/models/dto';
+import { EixoAcademico, ModoCalculoCategoria } from '../../../core/models/enums';
 
 interface FormularioCategoria {
   id: number | null;
   nome: string;
   tetoHoras: number | null;
+  eixoAcademico: EixoAcademico | null;
+  modoCalculo: ModoCalculoCategoria;
   percentualAproveitamento: number | null;
+  horasFixasPorComprovante: number | null;
+  horasMinimasComprovante: number | null;
+  horasMaximasComprovante: number | null;
 }
 
-const FORMULARIO_VAZIO: FormularioCategoria = { id: null, nome: '', tetoHoras: null, percentualAproveitamento: null };
+const FORMULARIO_VAZIO: FormularioCategoria = {
+  id: null,
+  nome: '',
+  tetoHoras: null,
+  eixoAcademico: null,
+  modoCalculo: ModoCalculoCategoria.PERCENTUAL,
+  percentualAproveitamento: null,
+  horasFixasPorComprovante: null,
+  horasMinimasComprovante: null,
+  horasMaximasComprovante: null,
+};
+
+const EIXO_LABELS: Record<EixoAcademico, string> = {
+  [EixoAcademico.ENSINO]: 'Ensino',
+  [EixoAcademico.PESQUISA]: 'Pesquisa',
+  [EixoAcademico.EXTENSAO]: 'Extensão',
+};
+
+const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
+  [ModoCalculoCategoria.PERCENTUAL]: 'Percentual sobre a carga do comprovante',
+  [ModoCalculoCategoria.HORAS_FIXAS]: 'Horas fixas por comprovante',
+};
 
 @Component({
   selector: 'app-categorias',
@@ -20,7 +47,9 @@ const FORMULARIO_VAZIO: FormularioCategoria = { id: null, nome: '', tetoHoras: n
   imports: [FormsModule],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Categorias de Atividade</h1>
-    <p class="mb-6 text-sm text-slate-500">Configure o teto de horas e o percentual de aproveitamento de cada categoria.</p>
+    <p class="mb-6 text-sm text-slate-500">
+      Tabela de Atividades Complementares (Ensino, Pesquisa e Extensão) — piso e teto do comprovante, modo de cálculo e teto por categoria.
+    </p>
 
     <div class="mb-6 rounded-2xl bg-white p-5 shadow-sm">
       <h2 class="mb-3 text-sm font-semibold text-slate-700">{{ formulario.id ? 'Editar categoria' : 'Nova categoria' }}</h2>
@@ -30,20 +59,58 @@ const FORMULARIO_VAZIO: FormularioCategoria = { id: null, nome: '', tetoHoras: n
           placeholder="Nome da categoria"
           [(ngModel)]="formulario.nome"
         />
+        <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.eixoAcademico">
+          <option [ngValue]="null" disabled>Eixo acadêmico</option>
+          @for (eixo of eixos; track eixo) {
+            <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
+          }
+        </select>
         <input
           class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           type="number"
           min="1"
-          placeholder="Teto de horas"
+          placeholder="Teto da categoria (h)"
           [(ngModel)]="formulario.tetoHoras"
+        />
+
+        <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.modoCalculo">
+          @for (modo of modos; track modo) {
+            <option [ngValue]="modo">{{ modoLabel(modo) }}</option>
+          }
+        </select>
+
+        @if (formulario.modoCalculo === modoPercentual) {
+          <input
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            type="number"
+            min="0"
+            max="100"
+            placeholder="% de aproveitamento"
+            [(ngModel)]="formulario.percentualAproveitamento"
+          />
+        } @else {
+          <input
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            type="number"
+            min="0"
+            placeholder="Horas fixas por comprovante"
+            [(ngModel)]="formulario.horasFixasPorComprovante"
+          />
+        }
+
+        <input
+          class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          type="number"
+          min="0"
+          placeholder="Mín. horas do comprovante (opcional)"
+          [(ngModel)]="formulario.horasMinimasComprovante"
         />
         <input
           class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           type="number"
           min="0"
-          max="100"
-          placeholder="% de aproveitamento"
-          [(ngModel)]="formulario.percentualAproveitamento"
+          placeholder="Máx. horas do comprovante (opcional)"
+          [(ngModel)]="formulario.horasMaximasComprovante"
         />
       </div>
       <div class="mt-3 flex gap-2">
@@ -68,8 +135,9 @@ const FORMULARIO_VAZIO: FormularioCategoria = { id: null, nome: '', tetoHoras: n
         <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
           <tr>
             <th class="px-4 py-3">Nome</th>
+            <th class="px-4 py-3">Eixo</th>
+            <th class="px-4 py-3">Cálculo</th>
             <th class="px-4 py-3">Teto</th>
-            <th class="px-4 py-3">% Aproveitamento</th>
             <th class="px-4 py-3">Status</th>
             <th class="px-4 py-3"></th>
           </tr>
@@ -78,8 +146,15 @@ const FORMULARIO_VAZIO: FormularioCategoria = { id: null, nome: '', tetoHoras: n
           @for (categoria of categorias(); track categoria.id) {
             <tr>
               <td class="px-4 py-3 font-medium text-slate-800">{{ categoria.nome }}</td>
+              <td class="px-4 py-3 text-slate-600">{{ eixoLabel(categoria.eixoAcademico) }}</td>
+              <td class="px-4 py-3 text-slate-600">
+                @if (categoria.modoCalculo === modoPercentual) {
+                  {{ categoria.percentualAproveitamento }}%
+                } @else {
+                  {{ categoria.horasFixasPorComprovante }}h fixas
+                }
+              </td>
               <td class="px-4 py-3 text-slate-600">{{ categoria.tetoHoras }}h</td>
-              <td class="px-4 py-3 text-slate-600">{{ categoria.percentualAproveitamento }}%</td>
               <td class="px-4 py-3">
                 <span
                   class="rounded-full px-3 py-1 text-xs font-semibold"
@@ -106,6 +181,10 @@ export class CategoriasComponent implements OnInit {
   protected readonly salvando = signal(false);
   protected formulario: FormularioCategoria = { ...FORMULARIO_VAZIO };
 
+  protected readonly eixos = Object.values(EixoAcademico);
+  protected readonly modos = Object.values(ModoCalculoCategoria);
+  protected readonly modoPercentual = ModoCalculoCategoria.PERCENTUAL;
+
   private readonly categoriaService = inject(CategoriaService);
   private readonly notification = inject(NotificationService);
 
@@ -122,7 +201,12 @@ export class CategoriasComponent implements OnInit {
       id: categoria.id,
       nome: categoria.nome,
       tetoHoras: categoria.tetoHoras,
+      eixoAcademico: categoria.eixoAcademico,
+      modoCalculo: categoria.modoCalculo,
       percentualAproveitamento: categoria.percentualAproveitamento,
+      horasFixasPorComprovante: categoria.horasFixasPorComprovante,
+      horasMinimasComprovante: categoria.horasMinimasComprovante,
+      horasMaximasComprovante: categoria.horasMaximasComprovante,
     };
   }
 
@@ -131,15 +215,32 @@ export class CategoriasComponent implements OnInit {
   }
 
   salvar(): void {
-    if (!this.formulario.nome || !this.formulario.tetoHoras || this.formulario.percentualAproveitamento === null) {
-      this.notification.erro('Preencha todos os campos da categoria.');
+    if (!this.formulario.nome || !this.formulario.tetoHoras || !this.formulario.eixoAcademico) {
+      this.notification.erro('Preencha nome, eixo acadêmico e teto da categoria.');
+      return;
+    }
+    if (this.formulario.modoCalculo === ModoCalculoCategoria.PERCENTUAL && this.formulario.percentualAproveitamento === null) {
+      this.notification.erro('Informe o percentual de aproveitamento.');
+      return;
+    }
+    if (this.formulario.modoCalculo === ModoCalculoCategoria.HORAS_FIXAS && this.formulario.horasFixasPorComprovante === null) {
+      this.notification.erro('Informe as horas fixas por comprovante.');
       return;
     }
 
     const request: CategoriaRequest = {
       nome: this.formulario.nome,
       tetoHoras: this.formulario.tetoHoras,
-      percentualAproveitamento: this.formulario.percentualAproveitamento,
+      eixoAcademico: this.formulario.eixoAcademico,
+      modoCalculo: this.formulario.modoCalculo,
+      percentualAproveitamento: this.formulario.modoCalculo === ModoCalculoCategoria.PERCENTUAL
+        ? this.formulario.percentualAproveitamento
+        : null,
+      horasFixasPorComprovante: this.formulario.modoCalculo === ModoCalculoCategoria.HORAS_FIXAS
+        ? this.formulario.horasFixasPorComprovante
+        : null,
+      horasMinimasComprovante: this.formulario.horasMinimasComprovante,
+      horasMaximasComprovante: this.formulario.horasMaximasComprovante,
     };
 
     this.salvando.set(true);
@@ -163,5 +264,13 @@ export class CategoriasComponent implements OnInit {
       this.notification.sucesso(`Categoria ${!categoria.ativa ? 'ativada' : 'desativada'} com sucesso.`);
       this.carregar();
     });
+  }
+
+  protected eixoLabel(eixo: EixoAcademico): string {
+    return EIXO_LABELS[eixo] ?? eixo;
+  }
+
+  protected modoLabel(modo: ModoCalculoCategoria): string {
+    return MODO_LABELS[modo] ?? modo;
   }
 }

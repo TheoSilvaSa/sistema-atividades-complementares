@@ -5,6 +5,7 @@ package br.edu.tcc.atividades.domain.enums;
  */
 public enum StatusPreliminarSugestao {
     SUGERIDO_APROVADO,
+    ABAIXO_DO_MINIMO_EXIGIDO,
     TETO_CATEGORIA_EXCEDIDO,
     CARGA_CURRICULAR_ATINGIDA
 }

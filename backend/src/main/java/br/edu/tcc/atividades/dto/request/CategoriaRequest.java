@@ -2,6 +2,8 @@ package br.edu.tcc.atividades.dto.request;
 
 import java.math.BigDecimal;
 
+import br.edu.tcc.atividades.domain.enums.EixoAcademico;
+import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -19,9 +21,23 @@ public record CategoriaRequest(
     @Positive(message = "Teto de horas deve ser positivo")
     Integer tetoHoras,
 
-    @NotNull(message = "Percentual de aproveitamento é obrigatório")
+    @NotNull(message = "Eixo acadêmico é obrigatório")
+    EixoAcademico eixoAcademico,
+
+    @NotNull(message = "Modo de cálculo é obrigatório")
+    ModoCalculoCategoria modoCalculo,
+
     @DecimalMin(value = "0.0", message = "Percentual não pode ser negativo")
     @DecimalMax(value = "100.0", message = "Percentual não pode ultrapassar 100")
-    BigDecimal percentualAproveitamento
+    BigDecimal percentualAproveitamento,
+
+    @Positive(message = "Horas fixas devem ser positivas")
+    BigDecimal horasFixasPorComprovante,
+
+    @Positive(message = "Horas mínimas do comprovante devem ser positivas")
+    Integer horasMinimasComprovante,
+
+    @Positive(message = "Horas máximas do comprovante devem ser positivas")
+    Integer horasMaximasComprovante
 ) {
 }

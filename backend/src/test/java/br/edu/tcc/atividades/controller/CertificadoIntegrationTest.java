@@ -28,6 +28,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Curso;
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.EixoAcademico;
+import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.dto.request.UploadCertificadoRequest;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
@@ -84,6 +86,8 @@ class CertificadoIntegrationTest {
         categoria = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
             .nome("Monitoria")
             .tetoHoras(100)
+            .eixoAcademico(EixoAcademico.EXTENSAO)
+            .modoCalculo(ModoCalculoCategoria.PERCENTUAL)
             .percentualAproveitamento(new BigDecimal("50.00"))
             .ativa(true)
             .build());
@@ -154,6 +158,8 @@ class CertificadoIntegrationTest {
         CategoriaAtividade categoriaInativa = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
             .nome("Categoria Inativa")
             .tetoHoras(50)
+            .eixoAcademico(EixoAcademico.EXTENSAO)
+            .modoCalculo(ModoCalculoCategoria.PERCENTUAL)
             .percentualAproveitamento(new BigDecimal("30.00"))
             .ativa(false)
             .build());
