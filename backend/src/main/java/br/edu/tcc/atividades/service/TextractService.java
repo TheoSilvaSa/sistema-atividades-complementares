@@ -3,14 +3,17 @@ package br.edu.tcc.atividades.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -48,8 +51,22 @@ public class TextractService {
     private static final Pattern DIGITOS = Pattern.compile("\\d+");
     private static final List<DateTimeFormatter> FORMATOS_DATA = List.of(
         DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-        DateTimeFormatter.ofPattern("dd-MM-yyyy")
+        DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd")
     );
+
+    private static final Pattern DATA_EXTENSO = Pattern.compile(
+        "(\\d{1,2})\\s+de\\s+([a-z]+)\\s+de\\s+(\\d{4})", Pattern.CASE_INSENSITIVE);
+
+    private static final Map<String, Integer> MESES_PT = Map.ofEntries(
+        Map.entry("janeiro", 1), Map.entry("fevereiro", 2), Map.entry("marco", 3),
+        Map.entry("abril", 4), Map.entry("maio", 5), Map.entry("junho", 6),
+        Map.entry("julho", 7), Map.entry("agosto", 8), Map.entry("setembro", 9),
+        Map.entry("outubro", 10), Map.entry("novembro", 11), Map.entry("dezembro", 12)
+    );
+
+    private static final Set<String> CONECTIVOS_NOME = Set.of("DA", "DE", "DO", "DAS", "DOS", "E");
+    private static final double LIMIAR_SIMILARIDADE_NOME = 0.5;
 
     private final TextractClient textractClient;
     private final TextractProperties textractProperties;
@@ -76,17 +93,26 @@ public class TextractService {
         RespostaQuery cargaHoraria = extrairResposta(response.blocks(), blocksPorId, ALIAS_CARGA_HORARIA);
         RespostaQuery dataEvento = extrairResposta(response.blocks(), blocksPorId, ALIAS_DATA_EVENTO);
 
-        LocalDate dataEventoExtraida = parseData(dataEvento != null ? dataEvento.texto() : null);
+        String nomeAlunoDetectado = nomeAluno != null ? nomeAluno.texto() : null;
         Integer cargaHorariaDeclarada = parseCargaHoraria(cargaHoraria != null ? cargaHoraria.texto() : null);
+        LocalDate dataEventoExtraida = parseData(dataEvento != null ? dataEvento.texto() : null);
+
+        BigDecimal confiancaNome = confianca(nomeAluno);
+        BigDecimal confiancaCargaHoraria = confianca(cargaHoraria);
+        BigDecimal confiancaDataEvento = confianca(dataEvento);
         BigDecimal confiancaOcr = calcularConfiancaMedia(nomeAluno, cargaHoraria, dataEvento);
 
         MotivoRevisao motivoRevisao = avaliarGatilhos(confiancaOcr, cargaHorariaDeclarada, nomeAlunoEsperado, nomeAluno);
 
-        log.info("OCR concluído: nomeAluno=[{}], cargaHoraria={}h, dataEvento={}, confiancaOcr={}%, motivoRevisao={}",
-            nomeAluno != null ? nomeAluno.texto() : null, cargaHorariaDeclarada, dataEventoExtraida,
-            confiancaOcr, motivoRevisao);
+        log.info("OCR concluído: nomeAluno=[{}]({}%), cargaHoraria={}h({}%), dataEvento={}({}%), confiancaOcr={}%, motivoRevisao={}",
+            nomeAlunoDetectado, confiancaNome, cargaHorariaDeclarada, confiancaCargaHoraria,
+            dataEventoExtraida, confiancaDataEvento, confiancaOcr, motivoRevisao);
 
-        return new TextractExtractionResult(dataEventoExtraida, cargaHorariaDeclarada, confiancaOcr, motivoRevisao);
+        return new TextractExtractionResult(
+            nomeAlunoDetectado, confiancaNome,
+            cargaHorariaDeclarada, confiancaCargaHoraria,
+            dataEventoExtraida, confiancaDataEvento,
+            confiancaOcr, motivoRevisao);
     }
 
     private AnalyzeDocumentRequest montarRequisicao(byte[] conteudo) {
@@ -103,12 +129,12 @@ public class TextractService {
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual e a carga horaria?")
+                        .text("Qual e a duracao ou carga horaria em horas?")
                         .alias(ALIAS_CARGA_HORARIA)
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual e a data de conclusao?")
+                        .text("Qual e a data de emissao ou conclusao?")
                         .alias(ALIAS_DATA_EVENTO)
                         .pages(List.of("1"))
                         .build()
@@ -150,14 +176,31 @@ public class TextractService {
         if (texto == null || texto.isBlank()) {
             return null;
         }
+        String limpo = texto.trim();
         for (DateTimeFormatter formatter : FORMATOS_DATA) {
             try {
-                return LocalDate.parse(texto.trim(), formatter);
+                return LocalDate.parse(limpo, formatter);
             } catch (DateTimeParseException ignored) {
                 continue;
             }
         }
-        return null;
+        return parseDataPorExtenso(limpo);
+    }
+
+    private LocalDate parseDataPorExtenso(String texto) {
+        Matcher matcher = DATA_EXTENSO.matcher(removerAcentos(texto));
+        if (!matcher.find()) {
+            return null;
+        }
+        Integer mes = MESES_PT.get(matcher.group(2).toLowerCase(Locale.ROOT));
+        if (mes == null) {
+            return null;
+        }
+        try {
+            return LocalDate.of(Integer.parseInt(matcher.group(3)), mes, Integer.parseInt(matcher.group(1)));
+        } catch (DateTimeException ex) {
+            return null;
+        }
     }
 
     private Integer parseCargaHoraria(String texto) {
@@ -166,6 +209,13 @@ public class TextractService {
         }
         Matcher matcher = DIGITOS.matcher(texto);
         return matcher.find() ? Integer.parseInt(matcher.group()) : null;
+    }
+
+    private BigDecimal confianca(RespostaQuery resposta) {
+        if (resposta == null || resposta.confianca() == null) {
+            return null;
+        }
+        return BigDecimal.valueOf(resposta.confianca()).setScale(2, RoundingMode.HALF_UP);
     }
 
     private BigDecimal calcularConfiancaMedia(RespostaQuery... respostas) {
@@ -201,14 +251,31 @@ public class TextractService {
         if (nomeAlunoExtraido == null || nomeAlunoExtraido.texto() == null || nomeAlunoExtraido.texto().isBlank()) {
             return false;
         }
-        String esperado = normalizar(nomeAlunoEsperado);
-        String extraido = normalizar(nomeAlunoExtraido.texto());
-        return !extraido.contains(esperado) && !esperado.contains(extraido);
+        Set<String> tokensEsperado = tokenizarNome(nomeAlunoEsperado);
+        Set<String> tokensExtraido = tokenizarNome(nomeAlunoExtraido.texto());
+        if (tokensEsperado.isEmpty() || tokensExtraido.isEmpty()) {
+            return false;
+        }
+        Set<String> intersecao = new HashSet<>(tokensEsperado);
+        intersecao.retainAll(tokensExtraido);
+        int tokensDoMenor = Math.min(tokensEsperado.size(), tokensExtraido.size());
+        double similaridade = (double) intersecao.size() / tokensDoMenor;
+        return similaridade < LIMIAR_SIMILARIDADE_NOME;
+    }
+
+    private Set<String> tokenizarNome(String nome) {
+        return Arrays.stream(normalizar(nome).split("\\s+"))
+            .filter(token -> !token.isBlank())
+            .filter(token -> !CONECTIVOS_NOME.contains(token))
+            .collect(Collectors.toSet());
     }
 
     private String normalizar(String texto) {
-        String semAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        return semAcentos.trim().toUpperCase(Locale.ROOT);
+        return removerAcentos(texto).trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String removerAcentos(String texto) {
+        return Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
 
     private record RespostaQuery(String texto, Float confianca) {

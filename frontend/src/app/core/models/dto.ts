@@ -138,8 +138,11 @@ export interface SplitScreenResponse {
   categoriaNome: string;
   status: StatusProtocolo;
   motivoRevisao: MotivoRevisao | null;
-  instituicaoEmissora: string | null;
+  nomeAlunoDetectado: string | null;
+  confiancaNome: number | null;
+  cargaHorariaDetectada: number | null;
+  confiancaCargaHoraria: number | null;
   dataEvento: string | null;
-  cargaHorariaDeclarada: number | null;
+  confiancaDataEvento: number | null;
   confiancaOcr: number | null;
 }

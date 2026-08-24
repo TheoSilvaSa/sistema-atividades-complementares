@@ -14,9 +14,12 @@ public record SplitScreenResponse(
     String categoriaNome,
     StatusProtocolo status,
     MotivoRevisao motivoRevisao,
-    String instituicaoEmissora,
+    String nomeAlunoDetectado,
+    BigDecimal confiancaNome,
+    Integer cargaHorariaDetectada,
+    BigDecimal confiancaCargaHoraria,
     LocalDate dataEvento,
-    Integer cargaHorariaDeclarada,
+    BigDecimal confiancaDataEvento,
     BigDecimal confiancaOcr
 ) {
 }

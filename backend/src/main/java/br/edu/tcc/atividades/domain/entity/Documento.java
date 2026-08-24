@@ -60,14 +60,23 @@ public class Documento {
     @Column(name = "hash_sha256", nullable = false, unique = true, length = 64)
     private String hashSha256;
 
-    @Column(name = "instituicao_emissora", length = 255)
-    private String instituicaoEmissora;
+    @Column(name = "nome_aluno_detectado", length = 255)
+    private String nomeAlunoDetectado;
+
+    @Column(name = "confianca_nome", precision = 5, scale = 2)
+    private BigDecimal confiancaNome;
 
     @Column(name = "data_evento")
     private LocalDate dataEvento;
 
+    @Column(name = "confianca_data_evento", precision = 5, scale = 2)
+    private BigDecimal confiancaDataEvento;
+
     @Column(name = "carga_horaria_documento")
     private Integer cargaHorariaDocumento;
+
+    @Column(name = "confianca_carga_horaria", precision = 5, scale = 2)
+    private BigDecimal confiancaCargaHoraria;
 
     @Column(name = "confianca_ocr", precision = 5, scale = 2)
     private BigDecimal confiancaOcr;

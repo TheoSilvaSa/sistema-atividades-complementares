@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -52,7 +54,11 @@ class TextractServiceTest {
         TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, "Joao da Silva");
 
         assertThat(resultado.motivoRevisao()).isNull();
+        assertThat(resultado.nomeAlunoDetectado()).isEqualTo("Joao da Silva");
+        assertThat(resultado.confiancaNome()).isEqualByComparingTo("88.00");
         assertThat(resultado.cargaHorariaDeclarada()).isEqualTo(40);
+        assertThat(resultado.confiancaCargaHoraria()).isEqualByComparingTo("90.00");
+        assertThat(resultado.confiancaDataEvento()).isEqualByComparingTo("92.00");
         assertThat(resultado.confiancaOcr().doubleValue()).isGreaterThanOrEqualTo(80.0);
     }
 
@@ -109,6 +115,76 @@ class TextractServiceTest {
         TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, "Joao da Silva");
 
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.DIVERGENCIA_DADOS_ALUNO);
+    }
+
+    @Test
+    void analisarDocumento_deveParsearDataPorExtensoEmPortugues() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 90f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_DATA_EVENTO, "19 de Agosto de 2026", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
+
+        assertThat(resultado.dataEvento()).isEqualTo(LocalDate.of(2026, 8, 19));
+    }
+
+    @Test
+    void analisarDocumento_deveParsearDataPorExtensoComMesMinusculo() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 90f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_DATA_EVENTO, "10 de maio de 2025", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
+
+        assertThat(resultado.dataEvento()).isEqualTo(LocalDate.of(2025, 5, 10));
+    }
+
+    @Test
+    void analisarDocumento_deveParsearDataNoFormatoIso() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 90f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_DATA_EVENTO, "2026-08-19", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
+
+        assertThat(resultado.dataEvento()).isEqualTo(LocalDate.of(2026, 8, 19));
+    }
+
+    @Test
+    void analisarDocumento_deveExtrairCargaHorariaDeTextoComRuido() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 90f),
+            par(ALIAS_CARGA_HORARIA, "94 horas no total", 90f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
+
+        assertThat(resultado.cargaHorariaDeclarada()).isEqualTo(94);
+    }
+
+    @Test
+    void analisarDocumento_naoDeveSinalizarDivergenciaQuandoNomesDiferemApenasPorAcentuacao() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_NOME_ALUNO, "Theo da Silva Sa", 90f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, "Théo da Silva Sá");
+
+        assertThat(resultado.motivoRevisao()).isNull();
     }
 
     @Test

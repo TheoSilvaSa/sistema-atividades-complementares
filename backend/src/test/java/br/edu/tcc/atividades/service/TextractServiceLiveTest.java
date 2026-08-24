@@ -52,10 +52,13 @@ class TextractServiceLiveTest {
 
             TextractService textractService = new TextractService(textractClient, propriedades, new PdfConversaoService());
 
-            TextractExtractionResult resultado = textractService.analisarDocumento(conteudo, CONTENT_TYPE_PDF, "Theo Silva");
+            TextractExtractionResult resultado = textractService.analisarDocumento(conteudo, CONTENT_TYPE_PDF, "Théo da Silva Sá");
 
-            log.info("[{}] cargaHorariaDeclarada={}h, dataEvento={}, confiancaOcr={}%, motivoRevisao={}",
-                nomeArquivo, resultado.cargaHorariaDeclarada(), resultado.dataEvento(),
+            log.info("[{}] nomeAlunoDetectado=[{}]({}%), cargaHorariaDeclarada={}h({}%), dataEvento={}({}%), "
+                    + "confiancaOcr={}%, motivoRevisao={}",
+                nomeArquivo, resultado.nomeAlunoDetectado(), resultado.confiancaNome(),
+                resultado.cargaHorariaDeclarada(), resultado.confiancaCargaHoraria(),
+                resultado.dataEvento(), resultado.confiancaDataEvento(),
                 resultado.confiancaOcr(), resultado.motivoRevisao());
 
             assertThat(resultado.motivoRevisao())

@@ -88,8 +88,12 @@ public class CertificadoService {
             .contentType(contentType)
             .tamanhoBytes(arquivo.getSize())
             .hashSha256(hash)
+            .nomeAlunoDetectado(resultadoOcr.nomeAlunoDetectado())
+            .confiancaNome(resultadoOcr.confiancaNome())
             .dataEvento(resultadoOcr.dataEvento())
+            .confiancaDataEvento(resultadoOcr.confiancaDataEvento())
             .cargaHorariaDocumento(resultadoOcr.cargaHorariaDeclarada())
+            .confiancaCargaHoraria(resultadoOcr.confiancaCargaHoraria())
             .confiancaOcr(resultadoOcr.confiancaOcr())
             .build());
 

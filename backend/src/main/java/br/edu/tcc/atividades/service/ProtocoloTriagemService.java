@@ -66,9 +66,12 @@ public class ProtocoloTriagemService {
             protocolo.getCategoria().getNome(),
             protocolo.getStatus(),
             protocolo.getMotivoRevisao(),
-            documento.getInstituicaoEmissora(),
-            documento.getDataEvento(),
+            documento.getNomeAlunoDetectado(),
+            documento.getConfiancaNome(),
             documento.getCargaHorariaDocumento(),
+            documento.getConfiancaCargaHoraria(),
+            documento.getDataEvento(),
+            documento.getConfiancaDataEvento(),
             documento.getConfiancaOcr());
     }
 

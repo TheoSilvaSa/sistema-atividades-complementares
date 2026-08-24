@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -13,7 +14,7 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
 @Component({
   selector: 'app-split-screen',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, DatePipe],
   template: `
     @if (dados(); as d) {
       <div class="mb-4 flex items-center justify-between">
@@ -37,14 +38,37 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
 
         <div class="flex flex-col gap-4">
           <div class="rounded-2xl bg-white p-5 shadow-sm">
-            <h2 class="mb-3 text-sm font-semibold text-slate-700">Inferências do OCR</h2>
-            <dl class="grid grid-cols-2 gap-y-2 text-sm">
-              <dt class="text-slate-500">Instituição emissora</dt>
-              <dd class="text-slate-800">{{ d.instituicaoEmissora ?? '—' }}</dd>
+            <div class="mb-3 flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-slate-700">Inferências do OCR</h2>
+              <span
+                class="rounded-full px-3 py-1 text-xs font-semibold"
+                [class]="confiancaBadgeClass(d.confiancaOcr)"
+              >
+                Confiança geral: {{ d.confiancaOcr ?? 0 }}%
+              </span>
+            </div>
+            <dl class="grid grid-cols-[1fr_auto] items-center gap-y-3 text-sm">
+              <dt class="text-slate-500">Nome detectado</dt>
+              <dd class="flex items-center justify-end gap-2 text-slate-800">
+                <span>{{ d.nomeAlunoDetectado ?? '—' }}</span>
+                <span class="rounded-full px-2 py-0.5 text-xs font-semibold" [class]="confiancaBadgeClass(d.confiancaNome)">
+                  {{ d.confiancaNome ?? 0 }}%
+                </span>
+              </dd>
+              <dt class="text-slate-500">Carga horária</dt>
+              <dd class="flex items-center justify-end gap-2 text-slate-800">
+                <span>{{ d.cargaHorariaDetectada ? (d.cargaHorariaDetectada + 'h') : '—' }}</span>
+                <span class="rounded-full px-2 py-0.5 text-xs font-semibold" [class]="confiancaBadgeClass(d.confiancaCargaHoraria)">
+                  {{ d.confiancaCargaHoraria ?? 0 }}%
+                </span>
+              </dd>
               <dt class="text-slate-500">Data do evento</dt>
-              <dd class="text-slate-800">{{ d.dataEvento ?? '—' }}</dd>
-              <dt class="text-slate-500">Confiança do OCR</dt>
-              <dd class="text-slate-800">{{ d.confiancaOcr ?? '—' }}%</dd>
+              <dd class="flex items-center justify-end gap-2 text-slate-800">
+                <span>{{ d.dataEvento ? (d.dataEvento | date: 'dd/MM/yyyy') : '—' }}</span>
+                <span class="rounded-full px-2 py-0.5 text-xs font-semibold" [class]="confiancaBadgeClass(d.confiancaDataEvento)">
+                  {{ d.confiancaDataEvento ?? 0 }}%
+                </span>
+              </dd>
             </dl>
           </div>
 
@@ -174,7 +198,7 @@ export class SplitScreenComponent implements OnInit {
       next: (dados) => {
         this.dados.set(dados);
         this.categoriaSelecionada = dados.categoriaId;
-        this.cargaHorariaEditavel = dados.cargaHorariaDeclarada;
+        this.cargaHorariaEditavel = dados.cargaHorariaDetectada;
         this.carregando.set(false);
       },
       error: () => this.carregando.set(false),
@@ -212,7 +236,7 @@ export class SplitScreenComponent implements OnInit {
 
     const dadosOriginais = this.dados();
     const categoriaMudou = this.categoriaSelecionada !== dadosOriginais?.categoriaId;
-    const cargaMudou = this.cargaHorariaEditavel !== dadosOriginais?.cargaHorariaDeclarada;
+    const cargaMudou = this.cargaHorariaEditavel !== dadosOriginais?.cargaHorariaDetectada;
 
     this.processando.set(true);
     this.triagemService
@@ -238,5 +262,16 @@ export class SplitScreenComponent implements OnInit {
 
   protected corStatusPreliminar(status: StatusPreliminarSugestao): string {
     return status === StatusPreliminarSugestao.SUGERIDO_APROVADO ? 'text-emerald-700' : 'text-orange-700';
+  }
+
+  protected confiancaBadgeClass(valor: number | null): string {
+    const confianca = valor ?? 0;
+    if (confianca >= 80) {
+      return 'bg-emerald-100 text-emerald-700';
+    }
+    if (confianca >= 50) {
+      return 'bg-amber-100 text-amber-700';
+    }
+    return 'bg-red-100 text-red-700';
   }
 }
