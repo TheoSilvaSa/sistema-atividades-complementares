@@ -37,3 +37,4 @@ app:
 logging:
   level:
     br.edu.tcc.atividades: INFO
+    br.edu.tcc.atividades.service.TextractService: DEBUG

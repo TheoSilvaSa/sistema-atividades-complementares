@@ -24,10 +24,9 @@ import software.amazon.awssdk.services.textract.model.RelationshipType;
 
 class TextractServiceTest {
 
-    private static final String ALIAS_INSTITUICAO = "INSTITUICAO";
-    private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
-    private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
     private static final String ALIAS_NOME_ALUNO = "NOME_ALUNO";
+    private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
+    private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
 
     private TextractClient textractClient;
     private TextractService textractService;
@@ -44,17 +43,15 @@ class TextractServiceTest {
     @Test
     void analisarDocumento_deveExtrairMetadadosQuandoConfiancaAltaESemDivergencia() {
         AnalyzeDocumentResponse response = respostaCom(
-            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 95f),
-            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f),
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 88f),
             par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
-            par(ALIAS_NOME_ALUNO, "Joao da Silva", 88f)
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
         TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, "Joao da Silva");
 
         assertThat(resultado.motivoRevisao()).isNull();
-        assertThat(resultado.instituicaoEmissora()).isEqualTo("Instituto Exemplo");
         assertThat(resultado.cargaHorariaDeclarada()).isEqualTo(40);
         assertThat(resultado.confiancaOcr().doubleValue()).isGreaterThanOrEqualTo(80.0);
     }
@@ -62,9 +59,9 @@ class TextractServiceTest {
     @Test
     void analisarDocumento_deveSinalizarBaixaConfiancaQuandoAbaixoDoMinimo() {
         AnalyzeDocumentResponse response = respostaCom(
-            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 50f),
-            par(ALIAS_DATA_EVENTO, "12/03/2025", 45f),
-            par(ALIAS_CARGA_HORARIA, "40 horas", 40f)
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 50f),
+            par(ALIAS_CARGA_HORARIA, "40 horas", 45f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 40f)
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
@@ -74,9 +71,22 @@ class TextractServiceTest {
     }
 
     @Test
+    void analisarDocumento_naoDeveZerarConfiancaQuandoApenasParteDosCamposEIdentificada() {
+        AnalyzeDocumentResponse response = respostaCom(
+            par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
+        );
+        when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
+
+        TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
+
+        assertThat(resultado.confiancaOcr().doubleValue()).isEqualTo(91.0);
+    }
+
+    @Test
     void analisarDocumento_deveSinalizarCargaHorariaNaoIdentificadaQuandoAusente() {
         AnalyzeDocumentResponse response = respostaCom(
-            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 95f),
+            par(ALIAS_NOME_ALUNO, "Joao da Silva", 95f),
             par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
@@ -90,10 +100,9 @@ class TextractServiceTest {
     @Test
     void analisarDocumento_deveSinalizarDivergenciaDeDadosDoAluno() {
         AnalyzeDocumentResponse response = respostaCom(
-            par(ALIAS_INSTITUICAO, "Instituto Exemplo", 95f),
-            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f),
+            par(ALIAS_NOME_ALUNO, "Pedro Almeida", 91f),
             par(ALIAS_CARGA_HORARIA, "40 horas", 90f),
-            par(ALIAS_NOME_ALUNO, "Pedro Almeida", 91f)
+            par(ALIAS_DATA_EVENTO, "12/03/2025", 92f)
         );
         when(textractClient.analyzeDocument(any(AnalyzeDocumentRequest.class))).thenReturn(response);
 
@@ -110,7 +119,7 @@ class TextractServiceTest {
         TextractExtractionResult resultado = textractService.analisarDocumento("bytes".getBytes(), CONTENT_TYPE, null);
 
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.TEXTRACT_INDISPONIVEL);
-        assertThat(resultado.instituicaoEmissora()).isNull();
+        assertThat(resultado.cargaHorariaDeclarada()).isNull();
     }
 
     private record ParQuery(String alias, String texto, Float confianca) {

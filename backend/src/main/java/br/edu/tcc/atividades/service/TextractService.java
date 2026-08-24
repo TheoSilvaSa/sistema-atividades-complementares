@@ -40,10 +40,9 @@ import software.amazon.awssdk.services.textract.model.RelationshipType;
 @RequiredArgsConstructor
 public class TextractService {
 
-    private static final String ALIAS_INSTITUICAO = "INSTITUICAO";
-    private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
-    private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
     private static final String ALIAS_NOME_ALUNO = "NOME_ALUNO";
+    private static final String ALIAS_CARGA_HORARIA = "CARGA_HORARIA";
+    private static final String ALIAS_DATA_EVENTO = "DATA_EVENTO";
     private static final String CONTENT_TYPE_PDF = "application/pdf";
 
     private static final Pattern DIGITOS = Pattern.compile("\\d+");
@@ -73,19 +72,21 @@ public class TextractService {
         Map<String, Block> blocksPorId = response.blocks().stream()
             .collect(Collectors.toMap(Block::id, Function.identity()));
 
-        RespostaQuery instituicao = extrairResposta(response.blocks(), blocksPorId, ALIAS_INSTITUICAO);
-        RespostaQuery dataEvento = extrairResposta(response.blocks(), blocksPorId, ALIAS_DATA_EVENTO);
-        RespostaQuery cargaHoraria = extrairResposta(response.blocks(), blocksPorId, ALIAS_CARGA_HORARIA);
         RespostaQuery nomeAluno = extrairResposta(response.blocks(), blocksPorId, ALIAS_NOME_ALUNO);
+        RespostaQuery cargaHoraria = extrairResposta(response.blocks(), blocksPorId, ALIAS_CARGA_HORARIA);
+        RespostaQuery dataEvento = extrairResposta(response.blocks(), blocksPorId, ALIAS_DATA_EVENTO);
 
-        String instituicaoEmissora = instituicao != null ? instituicao.texto() : null;
         LocalDate dataEventoExtraida = parseData(dataEvento != null ? dataEvento.texto() : null);
         Integer cargaHorariaDeclarada = parseCargaHoraria(cargaHoraria != null ? cargaHoraria.texto() : null);
-        BigDecimal confiancaOcr = calcularConfiancaMedia(instituicao, dataEvento, cargaHoraria);
+        BigDecimal confiancaOcr = calcularConfiancaMedia(nomeAluno, cargaHoraria, dataEvento);
 
         MotivoRevisao motivoRevisao = avaliarGatilhos(confiancaOcr, cargaHorariaDeclarada, nomeAlunoEsperado, nomeAluno);
 
-        return new TextractExtractionResult(instituicaoEmissora, dataEventoExtraida, cargaHorariaDeclarada, confiancaOcr, motivoRevisao);
+        log.info("OCR concluído: nomeAluno=[{}], cargaHoraria={}h, dataEvento={}, confiancaOcr={}%, motivoRevisao={}",
+            nomeAluno != null ? nomeAluno.texto() : null, cargaHorariaDeclarada, dataEventoExtraida,
+            confiancaOcr, motivoRevisao);
+
+        return new TextractExtractionResult(dataEventoExtraida, cargaHorariaDeclarada, confiancaOcr, motivoRevisao);
     }
 
     private AnalyzeDocumentRequest montarRequisicao(byte[] conteudo) {
@@ -97,23 +98,18 @@ public class TextractService {
                     // Textos de query em ASCII puro: o Textract (AnalyzeDocument/QUERIES) rejeita
                     // caracteres acentuados com InvalidParameterException (HTTP 400).
                     Query.builder()
-                        .text("Qual e o nome da instituicao emissora do certificado?")
-                        .alias(ALIAS_INSTITUICAO)
+                        .text("Qual e o nome do aluno?")
+                        .alias(ALIAS_NOME_ALUNO)
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual e a data do evento?")
-                        .alias(ALIAS_DATA_EVENTO)
-                        .pages(List.of("1"))
-                        .build(),
-                    Query.builder()
-                        .text("Qual e a carga horaria declarada em horas?")
+                        .text("Qual e a carga horaria?")
                         .alias(ALIAS_CARGA_HORARIA)
                         .pages(List.of("1"))
                         .build(),
                     Query.builder()
-                        .text("Qual e o nome do aluno participante?")
-                        .alias(ALIAS_NOME_ALUNO)
+                        .text("Qual e a data de conclusao?")
+                        .alias(ALIAS_DATA_EVENTO)
                         .pages(List.of("1"))
                         .build()
                 ))
@@ -122,18 +118,32 @@ public class TextractService {
     }
 
     private RespostaQuery extrairResposta(List<Block> blocks, Map<String, Block> blocksPorId, String alias) {
-        return blocks.stream()
+        Block queryBlock = blocks.stream()
             .filter(bloco -> bloco.blockType() == BlockType.QUERY)
             .filter(bloco -> alias.equals(bloco.query().alias()))
             .findFirst()
-            .flatMap(queryBlock -> queryBlock.relationships().stream()
-                .filter(relacionamento -> relacionamento.type() == RelationshipType.ANSWER)
-                .flatMap(relacionamento -> relacionamento.ids().stream())
-                .map(blocksPorId::get)
-                .filter(Objects::nonNull)
-                .findFirst())
-            .map(resultado -> new RespostaQuery(resultado.text(), resultado.confidence()))
             .orElse(null);
+
+        if (queryBlock == null) {
+            log.debug("Query Textract [{}]: bloco QUERY não encontrado na resposta.", alias);
+            return null;
+        }
+
+        Block respostaBlock = queryBlock.relationships().stream()
+            .filter(relacionamento -> relacionamento.type() == RelationshipType.ANSWER)
+            .flatMap(relacionamento -> relacionamento.ids().stream())
+            .map(blocksPorId::get)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElse(null);
+
+        if (respostaBlock == null) {
+            log.debug("Query Textract [{}]: nenhuma resposta (ANSWER) encontrada para esta pergunta no documento.", alias);
+            return null;
+        }
+
+        log.debug("Query Textract [{}]: texto=\"{}\", confianca={}%", alias, respostaBlock.text(), respostaBlock.confidence());
+        return new RespostaQuery(respostaBlock.text(), respostaBlock.confidence());
     }
 
     private LocalDate parseData(String texto) {

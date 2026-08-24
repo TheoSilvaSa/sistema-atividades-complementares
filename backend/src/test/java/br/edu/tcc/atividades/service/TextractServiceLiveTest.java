@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import br.edu.tcc.atividades.config.TextractProperties;
 import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.regions.Region;
@@ -29,6 +30,7 @@ import software.amazon.awssdk.services.textract.TextractClient;
  * forma intermitente. O que este teste garante é que PDFs — de 1 ou mais páginas — deixam de
  * cair em indisponibilidade só por causa do formato/paginação do arquivo.
  */
+@Slf4j
 class TextractServiceLiveTest {
 
     private static final String CONTENT_TYPE_PDF = "application/pdf";
@@ -51,6 +53,10 @@ class TextractServiceLiveTest {
             TextractService textractService = new TextractService(textractClient, propriedades, new PdfConversaoService());
 
             TextractExtractionResult resultado = textractService.analisarDocumento(conteudo, CONTENT_TYPE_PDF, "Theo Silva");
+
+            log.info("[{}] cargaHorariaDeclarada={}h, dataEvento={}, confiancaOcr={}%, motivoRevisao={}",
+                nomeArquivo, resultado.cargaHorariaDeclarada(), resultado.dataEvento(),
+                resultado.confiancaOcr(), resultado.motivoRevisao());
 
             assertThat(resultado.motivoRevisao())
                 .as("PDF real (%s) não deveria cair em indisponibilidade técnica do Textract", nomeArquivo)

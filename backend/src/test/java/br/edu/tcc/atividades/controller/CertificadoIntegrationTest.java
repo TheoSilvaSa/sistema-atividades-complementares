@@ -110,7 +110,7 @@ class CertificadoIntegrationTest {
     @Test
     void upload_deveCriarProtocoloAguardandoAuditoriaQuandoOcrOk() throws Exception {
         when(textractService.analisarDocumento(any(), any(), any())).thenReturn(
-            new TextractExtractionResult("Instituto X", LocalDate.now(), 40, new BigDecimal("95.00"), null));
+            new TextractExtractionResult(LocalDate.now(), 40, new BigDecimal("95.00"), null));
 
         mockMvc.perform(multipart("/api/aluno/certificados")
                 .file(arquivoTeste())
@@ -138,7 +138,7 @@ class CertificadoIntegrationTest {
     void upload_deveRetornar409QuandoHashJaExisteParaOutroDocumento() throws Exception {
         when(s3Service.calcularHashSha256(any())).thenReturn("hash-duplicado-fixo");
         when(textractService.analisarDocumento(any(), any(), any())).thenReturn(
-            new TextractExtractionResult("Instituto X", LocalDate.now(), 40, new BigDecimal("95.00"), null));
+            new TextractExtractionResult(LocalDate.now(), 40, new BigDecimal("95.00"), null));
 
         mockMvc.perform(multipart("/api/aluno/certificados")
                 .file(arquivoTeste())
