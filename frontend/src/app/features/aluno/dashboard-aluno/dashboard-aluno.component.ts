@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 
 import { DashboardService } from '../../../core/services/dashboard.service';
 import { DashboardAlunoResponse } from '../../../core/models/dto';
@@ -6,6 +7,7 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
 @Component({
   selector: 'app-dashboard-aluno',
   standalone: true,
+  imports: [DecimalPipe],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Meu Progresso</h1>
     <p class="mb-6 text-sm text-slate-500">Acompanhe suas horas de atividades complementares validadas.</p>
@@ -36,12 +38,12 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
               <div>
                 <div class="mb-1 flex items-baseline justify-between text-xs text-slate-600">
                   <span>{{ item.categoriaNome }}</span>
-                  <span>{{ item.horasAproveitadas }}h</span>
+                  <span>{{ item.horasAproveitadas | number: '1.0-1' }}h de {{ item.tetoHoras }}h</span>
                 </div>
                 <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
                     class="h-full rounded-full bg-emerald-500"
-                    [style.width.%]="larguraRelativa(item.horasAproveitadas, d.distribuicaoPorCategoria)"
+                    [style.width.%]="larguraProporcionalAoTeto(item.horasAproveitadas, item.tetoHoras)"
                   ></div>
                 </div>
               </div>
@@ -78,8 +80,10 @@ export class DashboardAlunoComponent implements OnInit {
     });
   }
 
-  protected larguraRelativa(valor: number, itens: { horasAproveitadas: number }[]): number {
-    const maior = Math.max(...itens.map((i) => i.horasAproveitadas), 1);
-    return (valor / maior) * 100;
+  protected larguraProporcionalAoTeto(horasAproveitadas: number, tetoHoras: number): number {
+    if (!tetoHoras) {
+      return 0;
+    }
+    return Math.min((horasAproveitadas / tetoHoras) * 100, 100);
   }
 }

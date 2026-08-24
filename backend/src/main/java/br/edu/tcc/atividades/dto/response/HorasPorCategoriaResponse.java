@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 public record HorasPorCategoriaResponse(
     String categoriaNome,
-    BigDecimal horasAproveitadas
+    BigDecimal horasAproveitadas,
+    Integer tetoHoras
 ) {
 }

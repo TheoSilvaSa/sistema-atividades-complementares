@@ -105,6 +105,7 @@ export interface TriagemItemResponse {
 export interface HorasPorCategoriaResponse {
   categoriaNome: string;
   horasAproveitadas: number;
+  tetoHoras: number;
 }
 
 export interface DashboardAlunoResponse {

@@ -37,8 +37,10 @@ public interface ProtocoloRepository extends JpaRepository<Protocolo, Long> {
         + "where p.aluno.id = :alunoId and p.status = :status")
     BigDecimal somarHorasAprovadasPorAluno(@Param("alunoId") Long alunoId, @Param("status") StatusProtocolo status);
 
-    @Query("select new br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse(p.categoria.nome, coalesce(sum(p.cargaHorariaAproveitada), 0)) "
-        + "from Protocolo p where p.aluno.id = :alunoId and p.status = :status group by p.categoria.nome")
+    @Query("select new br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse("
+        + "p.categoria.nome, coalesce(sum(p.cargaHorariaAproveitada), 0), p.categoria.tetoHoras) "
+        + "from Protocolo p where p.aluno.id = :alunoId and p.status = :status "
+        + "group by p.categoria.id, p.categoria.nome, p.categoria.tetoHoras")
     List<HorasPorCategoriaResponse> somarHorasAprovadasPorCategoriaAgrupado(@Param("alunoId") Long alunoId,
                                                                              @Param("status") StatusProtocolo status);
 }
