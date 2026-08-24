@@ -1,0 +1,235 @@
+package br.edu.tcc.atividades.service;
+
+import java.math.BigDecimal;
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import br.edu.tcc.atividades.config.GeminiProperties;
+import br.edu.tcc.atividades.config.TextractProperties;
+import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class GeminiExtractionService {
+
+    private static final Set<String> CONECTIVOS_NOME = Set.of("DA", "DE", "DO", "DAS", "DOS", "E");
+    private static final double LIMIAR_SIMILARIDADE_NOME = 0.5;
+
+    private static final String PROMPT_TEMPLATE = """
+        Voce e um sistema de extracao de dados estruturados de certificados de atividades \
+        complementares academicas (cursos, palestras, workshops, monitorias etc).
+
+        A seguir esta o texto bruto extraido via OCR de um certificado. Analise o texto e \
+        extraia os seguintes campos, retornando SOMENTE um objeto JSON valido, sem nenhum \
+        texto adicional antes ou depois:
+
+        - nomeAluno: nome completo do aluno, participante ou concluinte mencionado no certificado (ou null se nao identificado).
+        - confiancaNome: grau de confianca de 0 a 100 sobre o campo nomeAluno.
+        - cargaHoraria: carga horaria total do certificado, em horas, como numero inteiro (ou null se nao identificada).
+        - confiancaCargaHoraria: grau de confianca de 0 a 100 sobre o campo cargaHoraria.
+        - dataEvento: data de emissao ou conclusao do certificado, no formato ISO "YYYY-MM-DD" (ou null se nao identificada).
+        - confiancaDataEvento: grau de confianca de 0 a 100 sobre o campo dataEvento.
+        - confiancaGeral: grau de confianca geral de 0 a 100 sobre a extracao como um todo.
+
+        Se um campo nao puder ser identificado com seguranca no texto, retorne null para o \
+        valor e um numero baixo (entre 0 e 20) para a confianca correspondente.
+
+        Texto do certificado:
+        \"\"\"
+        %s
+        \"\"\"
+        """;
+
+    private static final Map<String, Object> RESPONSE_SCHEMA = Map.of(
+        "type", "OBJECT",
+        "properties", Map.ofEntries(
+            Map.entry("nomeAluno", Map.of("type", "STRING", "nullable", true)),
+            Map.entry("confiancaNome", Map.of("type", "NUMBER")),
+            Map.entry("cargaHoraria", Map.of("type", "INTEGER", "nullable", true)),
+            Map.entry("confiancaCargaHoraria", Map.of("type", "NUMBER")),
+            Map.entry("dataEvento", Map.of("type", "STRING", "nullable", true)),
+            Map.entry("confiancaDataEvento", Map.of("type", "NUMBER")),
+            Map.entry("confiancaGeral", Map.of("type", "NUMBER"))
+        ),
+        "required", List.of("confiancaNome", "confiancaCargaHoraria", "confiancaDataEvento", "confiancaGeral")
+    );
+
+    private final RestClient geminiRestClient;
+    private final GeminiProperties geminiProperties;
+    private final TextractProperties textractProperties;
+    private final ObjectMapper objectMapper;
+
+    public TextractExtractionResult extrairCampos(String textoBruto, String nomeAlunoEsperado) {
+        if (geminiProperties.apiKey() == null || geminiProperties.apiKey().isBlank()) {
+            log.warn("Chave de API do Gemini nao configurada (app.gemini.api-key). Encaminhando protocolo para revisão manual.");
+            return TextractExtractionResult.indisponivel();
+        }
+
+        CamposExtraidos campos;
+        try {
+            campos = chamarGemini(textoBruto);
+        } catch (Exception ex) {
+            log.warn("Falha ao extrair dados via Gemini ({}): {}. Encaminhando protocolo para revisão manual.",
+                ex.getClass().getSimpleName(), ex.getMessage(), ex);
+            return TextractExtractionResult.indisponivel();
+        }
+
+        LocalDate dataEvento = parseData(campos.dataEvento());
+        BigDecimal confiancaGeral = Objects.requireNonNullElse(campos.confiancaGeral(), BigDecimal.ZERO);
+        MotivoRevisao motivoRevisao = avaliarGatilhos(confiancaGeral, campos.cargaHoraria(), nomeAlunoEsperado, campos.nomeAluno());
+
+        log.info("Extração Gemini concluída: nomeAluno=[{}]({}%), cargaHoraria={}h({}%), dataEvento={}({}%), confiancaGeral={}%, motivoRevisao={}",
+            campos.nomeAluno(), campos.confiancaNome(), campos.cargaHoraria(), campos.confiancaCargaHoraria(),
+            dataEvento, campos.confiancaDataEvento(), confiancaGeral, motivoRevisao);
+
+        return new TextractExtractionResult(
+            campos.nomeAluno(), campos.confiancaNome(),
+            campos.cargaHoraria(), campos.confiancaCargaHoraria(),
+            dataEvento, campos.confiancaDataEvento(),
+            confiancaGeral, motivoRevisao);
+    }
+
+    private CamposExtraidos chamarGemini(String textoBruto) throws Exception {
+        GerarConteudoRequisicao requisicao = new GerarConteudoRequisicao(
+            List.of(new Conteudo(List.of(new ParteTexto(PROMPT_TEMPLATE.formatted(textoBruto))))),
+            new GenerationConfig("application/json", RESPONSE_SCHEMA));
+
+        GerarConteudoResposta resposta = geminiRestClient.post()
+            .uri("/{model}:generateContent?key={apiKey}", geminiProperties.model(), geminiProperties.apiKey())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(requisicao)
+            .retrieve()
+            .body(GerarConteudoResposta.class);
+
+        String jsonExtraido = extrairTextoDaResposta(resposta);
+        log.debug("Resposta bruta do Gemini: {}", jsonExtraido);
+        return objectMapper.readValue(jsonExtraido, CamposExtraidos.class);
+    }
+
+    private String extrairTextoDaResposta(GerarConteudoResposta resposta) {
+        if (resposta == null || resposta.candidates() == null || resposta.candidates().isEmpty()) {
+            throw new IllegalStateException("Resposta do Gemini não contém candidatos.");
+        }
+        Candidato primeiro = resposta.candidates().get(0);
+        if (primeiro.content() == null || primeiro.content().parts() == null || primeiro.content().parts().isEmpty()) {
+            throw new IllegalStateException("Resposta do Gemini não contém conteúdo de texto.");
+        }
+        return primeiro.content().parts().get(0).text();
+    }
+
+    private LocalDate parseData(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(texto.trim());
+        } catch (DateTimeParseException ex) {
+            log.debug("Data retornada pelo Gemini em formato inesperado: \"{}\"", texto);
+            return null;
+        }
+    }
+
+    private MotivoRevisao avaliarGatilhos(BigDecimal confiancaGeral, Integer cargaHoraria,
+                                           String nomeAlunoEsperado, String nomeAlunoExtraido) {
+        if (confiancaGeral.compareTo(BigDecimal.valueOf(textractProperties.minConfidence())) < 0) {
+            return MotivoRevisao.BAIXA_CONFIANCA_OCR;
+        }
+        if (cargaHoraria == null) {
+            return MotivoRevisao.CARGA_HORARIA_NAO_IDENTIFICADA;
+        }
+        if (nomeAlunoEsperado != null && divergeDosDadosDoAluno(nomeAlunoEsperado, nomeAlunoExtraido)) {
+            return MotivoRevisao.DIVERGENCIA_DADOS_ALUNO;
+        }
+        return null;
+    }
+
+    private boolean divergeDosDadosDoAluno(String nomeAlunoEsperado, String nomeAlunoExtraido) {
+        if (nomeAlunoExtraido == null || nomeAlunoExtraido.isBlank()) {
+            return false;
+        }
+        Set<String> tokensEsperado = tokenizarNome(nomeAlunoEsperado);
+        Set<String> tokensExtraido = tokenizarNome(nomeAlunoExtraido);
+        if (tokensEsperado.isEmpty() || tokensExtraido.isEmpty()) {
+            return false;
+        }
+        Set<String> intersecao = new HashSet<>(tokensEsperado);
+        intersecao.retainAll(tokensExtraido);
+        int tokensDoMenor = Math.min(tokensEsperado.size(), tokensExtraido.size());
+        double similaridade = (double) intersecao.size() / tokensDoMenor;
+        return similaridade < LIMIAR_SIMILARIDADE_NOME;
+    }
+
+    private Set<String> tokenizarNome(String nome) {
+        return Arrays.stream(normalizar(nome).split("\\s+"))
+            .filter(token -> !token.isBlank())
+            .filter(token -> !CONECTIVOS_NOME.contains(token))
+            .collect(Collectors.toSet());
+    }
+
+    private String normalizar(String texto) {
+        return removerAcentos(texto).trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String removerAcentos(String texto) {
+        return Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+    }
+
+    record GerarConteudoRequisicao(List<Conteudo> contents, GenerationConfig generationConfig) {
+    }
+
+    record Conteudo(List<ParteTexto> parts) {
+    }
+
+    record ParteTexto(String text) {
+    }
+
+    record GenerationConfig(String responseMimeType, Object responseSchema) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record GerarConteudoResposta(List<Candidato> candidates) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Candidato(ConteudoResposta content) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ConteudoResposta(List<ParteResposta> parts) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ParteResposta(String text) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record CamposExtraidos(
+        String nomeAluno,
+        BigDecimal confiancaNome,
+        Integer cargaHoraria,
+        BigDecimal confiancaCargaHoraria,
+        String dataEvento,
+        BigDecimal confiancaDataEvento,
+        BigDecimal confiancaGeral
+    ) {
+    }
+}

@@ -31,6 +31,10 @@ app:
   textract:
     timeout-ms: ${TEXTRACT_TIMEOUT_MS:10000}
     min-confidence: ${TEXTRACT_MIN_CONFIDENCE:80.0}
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-3.6-flash}
+    base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/models}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
 
@@ -38,3 +42,4 @@ logging:
   level:
     br.edu.tcc.atividades: INFO
     br.edu.tcc.atividades.service.TextractService: DEBUG
+    br.edu.tcc.atividades.service.GeminiExtractionService: DEBUG
