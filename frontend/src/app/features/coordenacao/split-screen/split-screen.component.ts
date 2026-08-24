@@ -1,8 +1,9 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { TriagemService } from '../../../core/services/triagem.service';
@@ -80,6 +81,7 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
               id="categoria"
               class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               [(ngModel)]="categoriaSelecionada"
+              (ngModelChange)="aoAlterarInputsDeSimulacao()"
             >
               @for (categoria of categorias(); track categoria.id) {
                 <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
@@ -93,6 +95,7 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
               min="1"
               class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               [(ngModel)]="cargaHorariaEditavel"
+              (ngModelChange)="aoAlterarInputsDeSimulacao()"
             />
 
             <button
@@ -163,7 +166,7 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
     }
   `,
 })
-export class SplitScreenComponent implements OnInit {
+export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly dados = signal<SplitScreenResponse | null>(null);
   protected readonly categorias = signal<CategoriaResponse[]>([]);
   protected readonly carregando = signal(true);
@@ -183,6 +186,13 @@ export class SplitScreenComponent implements OnInit {
 
   private protocoloId!: number;
 
+  /** Snapshot imutável dos valores originais do protocolo (nunca sobrescrito pela simulação). */
+  private valoresOriginais: { categoriaId: number; cargaHorariaDeclarada: number | null } | null = null;
+
+  /** Requisição de simulação em voo — cancelada a cada novo clique para evitar que uma resposta
+   * atrasada de uma simulação anterior sobrescreva o resultado de uma simulação mais recente. */
+  private simulacaoEmAndamento: Subscription | null = null;
+
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly triagemService = inject(TriagemService);
@@ -197,6 +207,7 @@ export class SplitScreenComponent implements OnInit {
     this.triagemService.splitScreen(this.protocoloId).subscribe({
       next: (dados) => {
         this.dados.set(dados);
+        this.valoresOriginais = { categoriaId: dados.categoriaId, cargaHorariaDeclarada: dados.cargaHorariaDetectada };
         this.categoriaSelecionada = dados.categoriaId;
         this.cargaHorariaEditavel = dados.cargaHorariaDetectada;
         this.carregando.set(false);
@@ -205,16 +216,31 @@ export class SplitScreenComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.simulacaoEmAndamento?.unsubscribe();
+  }
+
   documentoUrlSeguro(): SafeResourceUrl {
     return this.sanitizer.bypassSecurityTrustResourceUrl(this.dados()?.presignedUrl ?? '');
+  }
+
+  /** Qualquer edição de categoria/carga horária invalida a prévia simulada anterior — ela nunca
+   * fica visível sem corresponder exatamente aos valores atuais do formulário. */
+  protected aoAlterarInputsDeSimulacao(): void {
+    if (this.sugestao() !== null) {
+      this.sugestao.set(null);
+    }
   }
 
   simular(): void {
     if (!this.categoriaSelecionada || !this.cargaHorariaEditavel) {
       return;
     }
+
+    this.simulacaoEmAndamento?.unsubscribe();
+
     this.simulando.set(true);
-    this.triagemService
+    this.simulacaoEmAndamento = this.triagemService
       .simularRecalculo(this.protocoloId, {
         categoriaId: this.categoriaSelecionada,
         cargaHorariaDeclarada: this.cargaHorariaEditavel,
@@ -234,9 +260,32 @@ export class SplitScreenComponent implements OnInit {
       return;
     }
 
-    const dadosOriginais = this.dados();
-    const categoriaMudou = this.categoriaSelecionada !== dadosOriginais?.categoriaId;
-    const cargaMudou = this.cargaHorariaEditavel !== dadosOriginais?.cargaHorariaDetectada;
+    if (acao === AcaoAuditoria.CANCELAR) {
+      this.processando.set(true);
+      this.triagemService
+        .decidir(this.protocoloId, {
+          acao,
+          categoriaId: null,
+          cargaHorariaDeclarada: null,
+          justificativa: this.justificativa.trim() || null,
+        })
+        .subscribe({
+          next: () => {
+            this.processando.set(false);
+            this.notification.sucesso('Decisão registrada com sucesso.');
+            this.resetarParaValoresOriginais();
+            this.router.navigate(['/coordenacao/triagem']);
+          },
+          error: () => this.processando.set(false),
+        });
+      return;
+    }
+
+    if (!this.valoresOriginais) {
+      return;
+    }
+    const categoriaMudou = this.categoriaSelecionada !== this.valoresOriginais.categoriaId;
+    const cargaMudou = this.cargaHorariaEditavel !== this.valoresOriginais.cargaHorariaDeclarada;
 
     this.processando.set(true);
     this.triagemService
@@ -257,7 +306,20 @@ export class SplitScreenComponent implements OnInit {
   }
 
   voltar(): void {
+    this.resetarParaValoresOriginais();
     this.router.navigate(['/coordenacao/triagem']);
+  }
+
+  /** Descarta qualquer estado de simulação transitório: cancela requisição em voo, limpa a
+   * prévia e restaura categoria/carga horária para os valores originais do protocolo. */
+  private resetarParaValoresOriginais(): void {
+    this.simulacaoEmAndamento?.unsubscribe();
+    this.simulacaoEmAndamento = null;
+    this.sugestao.set(null);
+    if (this.valoresOriginais) {
+      this.categoriaSelecionada = this.valoresOriginais.categoriaId;
+      this.cargaHorariaEditavel = this.valoresOriginais.cargaHorariaDeclarada;
+    }
   }
 
   protected corStatusPreliminar(status: StatusPreliminarSugestao): string {
