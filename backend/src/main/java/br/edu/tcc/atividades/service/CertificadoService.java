@@ -117,12 +117,13 @@ public class CertificadoService {
 
         Integer cargaHorariaComplementarExigida = aluno.getCurso().getCargaHorariaComplementarExigida();
         BigDecimal totalAproveitado = Objects.requireNonNullElse(
-            protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO);
+                protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO)
+            .setScale(0, RoundingMode.FLOOR);
 
         BigDecimal percentualConcluido = cargaHorariaComplementarExigida == null || cargaHorariaComplementarExigida <= 0
             ? BigDecimal.ZERO
             : totalAproveitado.multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(cargaHorariaComplementarExigida), 2, RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(cargaHorariaComplementarExigida), 0, RoundingMode.FLOOR);
 
         List<HorasPorCategoriaResponse> distribuicaoPorCategoria = Objects.requireNonNullElse(
             protocoloRepository.somarHorasAprovadasPorCategoriaAgrupado(aluno.getId(), StatusProtocolo.APROVADO), List.of());

@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -15,7 +15,7 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
 @Component({
   selector: 'app-split-screen',
   standalone: true,
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, DecimalPipe],
   template: `
     @if (dados(); as d) {
       <div class="mb-4 flex items-center justify-between">
@@ -112,9 +112,9 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
                 <p class="font-medium" [class]="corStatusPreliminar(s.statusPreliminar)">
                   {{ statusPreliminarLabel(s.statusPreliminar) }}
                 </p>
-                <p class="mt-1 text-slate-600">Horas sugeridas: <strong>{{ s.horasAproveitaveisSugeridas }}h</strong></p>
-                <p class="text-slate-600">Saldo restante na categoria: {{ s.saldoRestanteCategoria }}h</p>
-                <p class="text-slate-600">Saldo restante no curso: {{ s.saldoRestanteCurso }}h</p>
+                <p class="mt-1 text-slate-600">Horas sugeridas: <strong>{{ s.horasAproveitaveisSugeridas | number: '1.0-0' }}h</strong></p>
+                <p class="text-slate-600">Saldo restante na categoria: {{ s.saldoRestanteCategoria | number: '1.0-0' }}h</p>
+                <p class="text-slate-600">Saldo restante no curso: {{ s.saldoRestanteCurso | number: '1.0-0' }}h</p>
               </div>
             }
           </div>

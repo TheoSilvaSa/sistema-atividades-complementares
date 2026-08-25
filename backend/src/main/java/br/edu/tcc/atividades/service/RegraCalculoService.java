@@ -1,6 +1,7 @@
 package br.edu.tcc.atividades.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
@@ -76,11 +77,13 @@ public class RegraCalculoService {
         BigDecimal saldoRestanteCategoria = BigDecimal.valueOf(categoria.getTetoHoras())
             .subtract(horasAcumuladasNaCategoria)
             .subtract(horasAproveitaveisFinal)
-            .max(BigDecimal.ZERO);
+            .max(BigDecimal.ZERO)
+            .setScale(0, RoundingMode.FLOOR);
         BigDecimal saldoRestanteCurso = BigDecimal.valueOf(cargaHorariaComplementarExigida)
             .subtract(horasAcumuladasTotalCurso)
             .subtract(horasAproveitaveisFinal)
-            .max(BigDecimal.ZERO);
+            .max(BigDecimal.ZERO)
+            .setScale(0, RoundingMode.FLOOR);
 
         return new SugestaoAproveitamentoResponse(horasAproveitaveisFinal, status, saldoRestanteCategoria, saldoRestanteCurso);
     }

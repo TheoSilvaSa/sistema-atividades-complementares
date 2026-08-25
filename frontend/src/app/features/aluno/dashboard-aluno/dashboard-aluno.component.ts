@@ -16,7 +16,9 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
       <div class="rounded-2xl bg-white p-6 shadow-sm">
         <div class="mb-2 flex items-baseline justify-between">
           <span class="text-sm font-medium text-slate-700">Horas validadas</span>
-          <span class="text-sm text-slate-500">{{ d.totalHorasAproveitadas }}h de {{ d.cargaHorariaComplementarExigida }}h exigidas</span>
+          <span class="text-sm text-slate-500"
+            >{{ d.totalHorasAproveitadas | number: '1.0-0' }}h de {{ d.cargaHorariaComplementarExigida }}h exigidas</span
+          >
         </div>
         <div class="h-4 w-full overflow-hidden rounded-full bg-slate-100">
           <div
@@ -24,7 +26,7 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
             [style.width.%]="percentualLimitado()"
           ></div>
         </div>
-        <p class="mt-2 text-right text-xs font-semibold text-blue-700">{{ d.percentualConcluido }}% concluído</p>
+        <p class="mt-2 text-right text-xs font-semibold text-blue-700">{{ d.percentualConcluido | number: '1.0-0' }}% concluído</p>
       </div>
 
       <div class="mt-6 rounded-2xl bg-white p-6 shadow-sm">
