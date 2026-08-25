@@ -20,8 +20,16 @@ export class TriagemService {
 
   constructor(private readonly http: HttpClient) {}
 
-  listarTriagem(status: StatusProtocolo, page: number, size: number, categoriaId?: number): Observable<Page<TriagemItemResponse>> {
-    let params = new HttpParams().set('status', status).set('page', page).set('size', size);
+  listarTriagem(
+    status: StatusProtocolo[],
+    page: number,
+    size: number,
+    categoriaId?: number,
+  ): Observable<Page<TriagemItemResponse>> {
+    let params = new HttpParams().set('page', page).set('size', size);
+    status.forEach((s) => {
+      params = params.append('status', s);
+    });
     if (categoriaId) {
       params = params.set('categoriaId', categoriaId);
     }

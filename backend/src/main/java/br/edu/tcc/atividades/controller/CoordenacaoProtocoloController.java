@@ -1,5 +1,7 @@
 package br.edu.tcc.atividades.controller;
 
+import java.util.List;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -34,7 +36,7 @@ public class CoordenacaoProtocoloController {
 
     @GetMapping("/triagem")
     public ResponseEntity<Page<TriagemItemResponse>> triagem(
-            @RequestParam(required = false) StatusProtocolo status,
+            @RequestParam(required = false) List<StatusProtocolo> status,
             @RequestParam(required = false) Long categoriaId,
             @PageableDefault(size = 20, sort = "dataEnvio") Pageable pageable) {
         return ResponseEntity.ok(protocoloTriagemService.listarTriagem(status, categoriaId, pageable));

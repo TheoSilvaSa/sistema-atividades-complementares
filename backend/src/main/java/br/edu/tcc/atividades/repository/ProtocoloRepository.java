@@ -15,11 +15,9 @@ import br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse;
 
 public interface ProtocoloRepository extends JpaRepository<Protocolo, Long> {
 
-    Page<Protocolo> findByStatus(StatusProtocolo status, Pageable pageable);
-
-    Page<Protocolo> findByStatusAndCategoriaId(StatusProtocolo status, Long categoriaId, Pageable pageable);
-
     Page<Protocolo> findByStatusIn(List<StatusProtocolo> statuses, Pageable pageable);
+
+    Page<Protocolo> findByStatusInAndCategoriaId(List<StatusProtocolo> statuses, Long categoriaId, Pageable pageable);
 
     List<Protocolo> findByCategoriaId(Long categoriaId);
 

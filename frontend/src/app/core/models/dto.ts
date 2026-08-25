@@ -100,6 +100,9 @@ export interface TriagemItemResponse {
   cargaHorariaDeclarada: number | null;
   cargaHorariaAproveitada: number | null;
   dataEnvio: string;
+  dataAtualizacao: string;
+  justificativaDecisao: string | null;
+  avaliadoPorNome: string | null;
 }
 
 export interface HorasPorCategoriaResponse {
@@ -146,4 +149,8 @@ export interface SplitScreenResponse {
   dataEvento: string | null;
   confiancaDataEvento: number | null;
   confiancaOcr: number | null;
+  cargaHorariaAproveitada: number | null;
+  dataAtualizacao: string;
+  justificativaDecisao: string | null;
+  avaliadoPorNome: string | null;
 }

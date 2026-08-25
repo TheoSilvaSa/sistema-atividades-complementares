@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -9,7 +9,7 @@ import { CategoriaService } from '../../../core/services/categoria.service';
 import { TriagemService } from '../../../core/services/triagem.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
-import { AcaoAuditoria, StatusPreliminarSugestao } from '../../../core/models/enums';
+import { AcaoAuditoria, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
 
 @Component({
@@ -73,92 +73,120 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
             </dl>
           </div>
 
-          <div class="rounded-2xl bg-white p-5 shadow-sm">
-            <h2 class="mb-3 text-sm font-semibold text-slate-700">Recálculo de aproveitamento</h2>
+          @if (!somenteLeitura()) {
+            <div class="rounded-2xl bg-white p-5 shadow-sm">
+              <h2 class="mb-3 text-sm font-semibold text-slate-700">Recálculo de aproveitamento</h2>
 
-            <label class="mb-1 block text-xs font-medium text-slate-600" for="categoria">Categoria</label>
-            <select
-              id="categoria"
-              class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              [(ngModel)]="categoriaSelecionada"
-              (ngModelChange)="aoAlterarInputsDeSimulacao()"
-            >
-              @for (categoria of categorias(); track categoria.id) {
-                <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
+              <label class="mb-1 block text-xs font-medium text-slate-600" for="categoria">Categoria</label>
+              <select
+                id="categoria"
+                class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                [(ngModel)]="categoriaSelecionada"
+                (ngModelChange)="aoAlterarInputsDeSimulacao()"
+              >
+                @for (categoria of categorias(); track categoria.id) {
+                  <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
+                }
+              </select>
+
+              <label class="mb-1 block text-xs font-medium text-slate-600" for="carga">Carga horária declarada (h)</label>
+              <input
+                id="carga"
+                type="number"
+                min="1"
+                class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                [(ngModel)]="cargaHorariaEditavel"
+                (ngModelChange)="aoAlterarInputsDeSimulacao()"
+              />
+
+              <button
+                type="button"
+                class="w-full rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+                [disabled]="simulando() || !categoriaSelecionada || !cargaHorariaEditavel"
+                (click)="simular()"
+              >
+                {{ simulando() ? 'Simulando...' : 'Simular recálculo' }}
+              </button>
+
+              @if (sugestao(); as s) {
+                <div class="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+                  <p class="font-medium" [class]="corStatusPreliminar(s.statusPreliminar)">
+                    {{ statusPreliminarLabel(s.statusPreliminar) }}
+                  </p>
+                  <p class="mt-1 text-slate-600">Horas sugeridas: <strong>{{ s.horasAproveitaveisSugeridas | number: '1.0-0' }}h</strong></p>
+                  <p class="text-slate-600">Saldo restante na categoria: {{ s.saldoRestanteCategoria | number: '1.0-0' }}h</p>
+                  <p class="text-slate-600">Saldo restante no curso: {{ s.saldoRestanteCurso | number: '1.0-0' }}h</p>
+                </div>
               }
-            </select>
-
-            <label class="mb-1 block text-xs font-medium text-slate-600" for="carga">Carga horária declarada (h)</label>
-            <input
-              id="carga"
-              type="number"
-              min="1"
-              class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              [(ngModel)]="cargaHorariaEditavel"
-              (ngModelChange)="aoAlterarInputsDeSimulacao()"
-            />
-
-            <button
-              type="button"
-              class="w-full rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
-              [disabled]="simulando() || !categoriaSelecionada || !cargaHorariaEditavel"
-              (click)="simular()"
-            >
-              {{ simulando() ? 'Simulando...' : 'Simular recálculo' }}
-            </button>
-
-            @if (sugestao(); as s) {
-              <div class="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
-                <p class="font-medium" [class]="corStatusPreliminar(s.statusPreliminar)">
-                  {{ statusPreliminarLabel(s.statusPreliminar) }}
-                </p>
-                <p class="mt-1 text-slate-600">Horas sugeridas: <strong>{{ s.horasAproveitaveisSugeridas | number: '1.0-0' }}h</strong></p>
-                <p class="text-slate-600">Saldo restante na categoria: {{ s.saldoRestanteCategoria | number: '1.0-0' }}h</p>
-                <p class="text-slate-600">Saldo restante no curso: {{ s.saldoRestanteCurso | number: '1.0-0' }}h</p>
-              </div>
-            }
-          </div>
-
-          <div class="rounded-2xl bg-white p-5 shadow-sm">
-            <h2 class="mb-3 text-sm font-semibold text-slate-700">Decisão</h2>
-            <label class="mb-1 block text-xs font-medium text-slate-600" for="justificativa">
-              Justificativa {{ '(obrigatória para rejeição)' }}
-            </label>
-            <textarea
-              id="justificativa"
-              rows="3"
-              class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              [(ngModel)]="justificativa"
-              placeholder="Explique o motivo da decisão, se necessário"
-            ></textarea>
-
-            <div class="flex gap-2">
-              <button
-                type="button"
-                class="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                [disabled]="processando()"
-                (click)="decidir(acao.APROVAR)"
-              >
-                Aprovar
-              </button>
-              <button
-                type="button"
-                class="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                [disabled]="processando()"
-                (click)="decidir(acao.REJEITAR)"
-              >
-                Rejeitar
-              </button>
-              <button
-                type="button"
-                class="flex-1 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
-                [disabled]="processando()"
-                (click)="decidir(acao.CANCELAR)"
-              >
-                Cancelar
-              </button>
             </div>
-          </div>
+
+            <div class="rounded-2xl bg-white p-5 shadow-sm">
+              <h2 class="mb-3 text-sm font-semibold text-slate-700">Decisão</h2>
+              <label class="mb-1 block text-xs font-medium text-slate-600" for="justificativa">
+                Justificativa {{ '(obrigatória para rejeição)' }}
+              </label>
+              <textarea
+                id="justificativa"
+                rows="3"
+                class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                [(ngModel)]="justificativa"
+                placeholder="Explique o motivo da decisão, se necessário"
+              ></textarea>
+
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  [disabled]="processando()"
+                  (click)="decidir(acao.APROVAR)"
+                >
+                  Aprovar
+                </button>
+                <button
+                  type="button"
+                  class="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  [disabled]="processando()"
+                  (click)="decidir(acao.REJEITAR)"
+                >
+                  Rejeitar
+                </button>
+                <button
+                  type="button"
+                  class="flex-1 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
+                  [disabled]="processando()"
+                  (click)="decidir(acao.CANCELAR)"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          } @else {
+            <div class="rounded-2xl bg-white p-5 shadow-sm">
+              <h2 class="mb-3 text-sm font-semibold text-slate-700">Protocolo finalizado</h2>
+              <dl class="grid grid-cols-[1fr_auto] items-center gap-y-3 text-sm">
+                <dt class="text-slate-500">Status final</dt>
+                <dd class="text-right">
+                  <span class="rounded-full px-3 py-1 text-xs font-semibold" [class]="statusBadgeClass(d.status)">
+                    {{ statusLabel(d.status) }}
+                  </span>
+                </dd>
+                <dt class="text-slate-500">Data da decisão</dt>
+                <dd class="text-right text-slate-800">{{ d.dataAtualizacao | date: 'dd/MM/yyyy HH:mm' }}</dd>
+                <dt class="text-slate-500">Coordenador avaliador</dt>
+                <dd class="text-right text-slate-800">{{ d.avaliadoPorNome ?? '—' }}</dd>
+                <dt class="text-slate-500">Horas aproveitadas</dt>
+                <dd class="text-right text-slate-800">
+                  {{ d.cargaHorariaAproveitada !== null ? (d.cargaHorariaAproveitada | number: '1.0-0') + 'h' : '—' }}
+                </dd>
+              </dl>
+              @if (d.justificativaDecisao) {
+                <div class="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+                  <p class="mb-1 text-xs font-semibold uppercase text-slate-400">Justificativa</p>
+                  {{ d.justificativaDecisao }}
+                </div>
+              }
+            </div>
+          }
         </div>
       </div>
     } @else if (carregando()) {
@@ -173,6 +201,11 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly simulando = signal(false);
   protected readonly processando = signal(false);
   protected readonly sugestao = signal<SugestaoAproveitamentoResponse | null>(null);
+
+  protected readonly somenteLeitura = computed(() => {
+    const status = this.dados()?.status;
+    return status === StatusProtocolo.APROVADO || status === StatusProtocolo.REJEITADO;
+  });
 
   protected categoriaSelecionada: number | null = null;
   protected cargaHorariaEditavel: number | null = null;

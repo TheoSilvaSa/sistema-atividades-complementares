@@ -15,6 +15,9 @@ public record TriagemItemResponse(
     MotivoRevisao motivoRevisao,
     Integer cargaHorariaDeclarada,
     BigDecimal cargaHorariaAproveitada,
-    Instant dataEnvio
+    Instant dataEnvio,
+    Instant dataAtualizacao,
+    String justificativaDecisao,
+    String avaliadoPorNome
 ) {
 }

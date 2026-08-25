@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -12,10 +12,18 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel } from '../../../shar
 
 const TAMANHO_PAGINA = 10;
 
+type AbaTriagem = 'REGULAR' | 'EXCECOES' | 'HISTORICO';
+
+const STATUS_POR_ABA: Record<AbaTriagem, StatusProtocolo[]> = {
+  REGULAR: [StatusProtocolo.AGUARDANDO_AUDITORIA],
+  EXCECOES: [StatusProtocolo.REVISAO_NECESSARIA],
+  HISTORICO: [StatusProtocolo.APROVADO, StatusProtocolo.REJEITADO],
+};
+
 @Component({
   selector: 'app-triagem',
   standalone: true,
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, DecimalPipe, FormsModule],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Fila de Triagem</h1>
     <p class="mb-6 text-sm text-slate-500">Protocolos aguardando decisão da coordenação.</p>
@@ -25,24 +33,35 @@ const TAMANHO_PAGINA = 10;
         <button
           type="button"
           class="rounded-lg px-4 py-2 text-sm font-medium transition-colors"
-          [class.bg-blue-600]="abaAtiva() === status.AGUARDANDO_AUDITORIA"
-          [class.text-white]="abaAtiva() === status.AGUARDANDO_AUDITORIA"
-          [class.bg-white]="abaAtiva() !== status.AGUARDANDO_AUDITORIA"
-          [class.text-slate-600]="abaAtiva() !== status.AGUARDANDO_AUDITORIA"
-          (click)="selecionarAba(status.AGUARDANDO_AUDITORIA)"
+          [class.bg-blue-600]="abaAtiva() === 'REGULAR'"
+          [class.text-white]="abaAtiva() === 'REGULAR'"
+          [class.bg-white]="abaAtiva() !== 'REGULAR'"
+          [class.text-slate-600]="abaAtiva() !== 'REGULAR'"
+          (click)="selecionarAba('REGULAR')"
         >
           Fluxo Regular
         </button>
         <button
           type="button"
           class="rounded-lg px-4 py-2 text-sm font-medium transition-colors"
-          [class.bg-orange-600]="abaAtiva() === status.REVISAO_NECESSARIA"
-          [class.text-white]="abaAtiva() === status.REVISAO_NECESSARIA"
-          [class.bg-white]="abaAtiva() !== status.REVISAO_NECESSARIA"
-          [class.text-slate-600]="abaAtiva() !== status.REVISAO_NECESSARIA"
-          (click)="selecionarAba(status.REVISAO_NECESSARIA)"
+          [class.bg-orange-600]="abaAtiva() === 'EXCECOES'"
+          [class.text-white]="abaAtiva() === 'EXCECOES'"
+          [class.bg-white]="abaAtiva() !== 'EXCECOES'"
+          [class.text-slate-600]="abaAtiva() !== 'EXCECOES'"
+          (click)="selecionarAba('EXCECOES')"
         >
           Exceções
+        </button>
+        <button
+          type="button"
+          class="rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+          [class.bg-slate-700]="abaAtiva() === 'HISTORICO'"
+          [class.text-white]="abaAtiva() === 'HISTORICO'"
+          [class.bg-white]="abaAtiva() !== 'HISTORICO'"
+          [class.text-slate-600]="abaAtiva() !== 'HISTORICO'"
+          (click)="selecionarAba('HISTORICO')"
+        >
+          Histórico
         </button>
       </div>
 
@@ -69,7 +88,12 @@ const TAMANHO_PAGINA = 10;
               <th class="px-4 py-3">Aluno</th>
               <th class="px-4 py-3">Categoria</th>
               <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Enviado em</th>
+              @if (abaAtiva() === 'HISTORICO') {
+                <th class="px-4 py-3">Horas aproveitadas</th>
+                <th class="px-4 py-3">Decidido em</th>
+              } @else {
+                <th class="px-4 py-3">Enviado em</th>
+              }
               <th class="px-4 py-3"></th>
             </tr>
           </thead>
@@ -88,9 +112,19 @@ const TAMANHO_PAGINA = 10;
                   @if (item.motivoRevisao) {
                     <p class="mt-1 text-xs text-orange-600">{{ motivoRevisaoLabel(item.motivoRevisao) }}</p>
                   }
+                  @if (abaAtiva() === 'HISTORICO' && item.justificativaDecisao) {
+                    <p class="mt-1 max-w-xs text-xs text-slate-500">{{ item.justificativaDecisao }}</p>
+                  }
                 </td>
-                <td class="px-4 py-3 text-slate-500">{{ item.dataEnvio | date: 'dd/MM/yyyy HH:mm' }}</td>
-                <td class="px-4 py-3 text-right text-blue-600">Auditar →</td>
+                @if (abaAtiva() === 'HISTORICO') {
+                  <td class="px-4 py-3 text-slate-600">
+                    {{ item.cargaHorariaAproveitada !== null ? (item.cargaHorariaAproveitada | number: '1.0-0') + 'h' : '—' }}
+                  </td>
+                  <td class="px-4 py-3 text-slate-500">{{ item.dataAtualizacao | date: 'dd/MM/yyyy HH:mm' }}</td>
+                } @else {
+                  <td class="px-4 py-3 text-slate-500">{{ item.dataEnvio | date: 'dd/MM/yyyy HH:mm' }}</td>
+                }
+                <td class="px-4 py-3 text-right text-blue-600">{{ abaAtiva() === 'HISTORICO' ? 'Ver detalhes →' : 'Auditar →' }}</td>
               </tr>
             }
           </tbody>
@@ -125,8 +159,7 @@ const TAMANHO_PAGINA = 10;
   `,
 })
 export class TriagemComponent implements OnInit {
-  protected readonly status = StatusProtocolo;
-  protected readonly abaAtiva = signal<StatusProtocolo>(StatusProtocolo.AGUARDANDO_AUDITORIA);
+  protected readonly abaAtiva = signal<AbaTriagem>('REGULAR');
   protected readonly pagina = signal<Page<TriagemItemResponse> | null>(null);
   protected readonly categorias = signal<CategoriaResponse[]>([]);
   protected readonly carregando = signal(true);
@@ -146,8 +179,8 @@ export class TriagemComponent implements OnInit {
     this.carregar();
   }
 
-  selecionarAba(status: StatusProtocolo): void {
-    this.abaAtiva.set(status);
+  selecionarAba(aba: AbaTriagem): void {
+    this.abaAtiva.set(aba);
     this.paginaAtual = 0;
     this.carregar();
   }
@@ -160,7 +193,7 @@ export class TriagemComponent implements OnInit {
   carregar(): void {
     this.carregando.set(true);
     this.triagemService
-      .listarTriagem(this.abaAtiva(), this.paginaAtual, TAMANHO_PAGINA, this.categoriaFiltro)
+      .listarTriagem(STATUS_POR_ABA[this.abaAtiva()], this.paginaAtual, TAMANHO_PAGINA, this.categoriaFiltro)
       .subscribe({
         next: (pagina) => {
           this.pagina.set(pagina);

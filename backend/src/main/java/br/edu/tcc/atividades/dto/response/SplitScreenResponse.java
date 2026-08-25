@@ -1,6 +1,7 @@
 package br.edu.tcc.atividades.dto.response;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 
 import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
@@ -20,6 +21,10 @@ public record SplitScreenResponse(
     BigDecimal confiancaCargaHoraria,
     LocalDate dataEvento,
     BigDecimal confiancaDataEvento,
-    BigDecimal confiancaOcr
+    BigDecimal confiancaOcr,
+    BigDecimal cargaHorariaAproveitada,
+    Instant dataAtualizacao,
+    String justificativaDecisao,
+    String avaliadoPorNome
 ) {
 }

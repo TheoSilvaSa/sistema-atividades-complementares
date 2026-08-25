@@ -1,6 +1,7 @@
 package br.edu.tcc.atividades.service;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -42,12 +43,14 @@ public class ProtocoloTriagemService {
     private final AuditoriaService auditoriaService;
 
     @Transactional(readOnly = true)
-    public Page<TriagemItemResponse> listarTriagem(StatusProtocolo status, Long categoriaId, Pageable pageable) {
-        StatusProtocolo statusFiltro = status != null ? status : StatusProtocolo.AGUARDANDO_AUDITORIA;
+    public Page<TriagemItemResponse> listarTriagem(List<StatusProtocolo> status, Long categoriaId, Pageable pageable) {
+        List<StatusProtocolo> statusFiltro = (status == null || status.isEmpty())
+            ? List.of(StatusProtocolo.AGUARDANDO_AUDITORIA)
+            : status;
 
         Page<Protocolo> pagina = categoriaId != null
-            ? protocoloRepository.findByStatusAndCategoriaId(statusFiltro, categoriaId, pageable)
-            : protocoloRepository.findByStatus(statusFiltro, pageable);
+            ? protocoloRepository.findByStatusInAndCategoriaId(statusFiltro, categoriaId, pageable)
+            : protocoloRepository.findByStatusIn(statusFiltro, pageable);
 
         return pagina.map(this::mapToTriagemItem);
     }
@@ -72,7 +75,11 @@ public class ProtocoloTriagemService {
             documento.getConfiancaCargaHoraria(),
             documento.getDataEvento(),
             documento.getConfiancaDataEvento(),
-            documento.getConfiancaOcr());
+            documento.getConfiancaOcr(),
+            protocolo.getCargaHorariaAproveitada(),
+            protocolo.getDataAtualizacao(),
+            protocolo.getJustificativaDecisao(),
+            protocolo.getAvaliadoPor() != null ? protocolo.getAvaliadoPor().getNome() : null);
     }
 
     @Transactional(readOnly = true)
@@ -86,6 +93,11 @@ public class ProtocoloTriagemService {
     public ProtocoloResponse decidir(Long protocoloId, DecisaoAuditoriaRequest request, String emailCoordenador,
                                       HttpServletRequest httpRequest) {
         Protocolo protocolo = buscarProtocolo(protocoloId);
+
+        if (protocolo.getStatus() == StatusProtocolo.APROVADO || protocolo.getStatus() == StatusProtocolo.REJEITADO) {
+            throw new RegraNegocioException("Protocolo já finalizado não permite novas decisões.");
+        }
+
         Usuario coordenador = usuarioRepository.findByEmail(emailCoordenador)
             .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado: " + emailCoordenador));
 
@@ -161,6 +173,9 @@ public class ProtocoloTriagemService {
             protocolo.getMotivoRevisao(),
             protocolo.getCargaHorariaDeclarada(),
             protocolo.getCargaHorariaAproveitada(),
-            protocolo.getDataEnvio());
+            protocolo.getDataEnvio(),
+            protocolo.getDataAtualizacao(),
+            protocolo.getJustificativaDecisao(),
+            protocolo.getAvaliadoPor() != null ? protocolo.getAvaliadoPor().getNome() : null);
     }
 }
