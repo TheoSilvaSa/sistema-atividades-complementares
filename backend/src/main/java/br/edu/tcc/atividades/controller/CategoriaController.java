@@ -32,6 +32,11 @@ public class CategoriaController {
         return ResponseEntity.ok(categoriaAtividadeService.listar());
     }
 
+    @GetMapping("/ativas")
+    public ResponseEntity<List<CategoriaResponse>> listarAtivas() {
+        return ResponseEntity.ok(categoriaAtividadeService.listarAtivas());
+    }
+
     @PostMapping
     public ResponseEntity<CategoriaResponse> criar(@Valid @RequestBody CategoriaRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(categoriaAtividadeService.criar(request));

@@ -235,7 +235,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.protocoloId = Number(this.route.snapshot.paramMap.get('id'));
-    this.categoriaService.listar().subscribe((categorias) => this.categorias.set(categorias));
+    this.categoriaService.listarAtivas().subscribe((categorias) => this.categorias.set(categorias));
 
     this.triagemService.splitScreen(this.protocoloId).subscribe({
       next: (dados) => {

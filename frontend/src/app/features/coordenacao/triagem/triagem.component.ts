@@ -175,7 +175,7 @@ export class TriagemComponent implements OnInit {
   private readonly router = inject(Router);
 
   ngOnInit(): void {
-    this.categoriaService.listar().subscribe((categorias) => this.categorias.set(categorias));
+    this.categoriaService.listarAtivas().subscribe((categorias) => this.categorias.set(categorias));
     this.carregar();
   }
 

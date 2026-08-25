@@ -15,6 +15,10 @@ export class CategoriaService {
     return this.http.get<CategoriaResponse[]>(this.baseUrl);
   }
 
+  listarAtivas(): Observable<CategoriaResponse[]> {
+    return this.http.get<CategoriaResponse[]>(`${this.baseUrl}/ativas`);
+  }
+
   criar(request: CategoriaRequest): Observable<CategoriaResponse> {
     return this.http.post<CategoriaResponse>(this.baseUrl, request);
   }
