@@ -38,7 +38,7 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
               <div>
                 <div class="mb-1 flex items-baseline justify-between text-xs text-slate-600">
                   <span>{{ item.categoriaNome }}</span>
-                  <span>{{ item.horasAproveitadas | number: '1.0-1' }}h de {{ item.tetoHoras }}h</span>
+                  <span>{{ item.horasAproveitadas | number: '1.0-0' }}h de {{ item.tetoHoras }}h</span>
                 </div>
                 <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                   <div

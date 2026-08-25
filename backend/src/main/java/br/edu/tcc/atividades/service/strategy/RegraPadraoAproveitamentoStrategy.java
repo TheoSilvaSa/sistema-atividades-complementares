@@ -37,8 +37,8 @@ public class RegraPadraoAproveitamentoStrategy implements RegraAproveitamentoStr
             : BigDecimal.valueOf(cargaHorariaLida);
 
         BigDecimal horasCalculadas = categoria.getModoCalculo() == ModoCalculoCategoria.HORAS_FIXAS
-            ? categoria.getHorasFixasPorComprovante()
-            : cargaElegivel.multiply(categoria.getPercentualAproveitamento()).divide(CEM, 2, RoundingMode.HALF_UP);
+            ? categoria.getHorasFixasPorComprovante().setScale(0, RoundingMode.FLOOR)
+            : cargaElegivel.multiply(categoria.getPercentualAproveitamento()).divide(CEM, 0, RoundingMode.FLOOR);
 
         BigDecimal tetoCategoria = BigDecimal.valueOf(categoria.getTetoHoras());
         BigDecimal saldoTetoCategoria = tetoCategoria

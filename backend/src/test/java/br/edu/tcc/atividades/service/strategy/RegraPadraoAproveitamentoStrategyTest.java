@@ -98,6 +98,53 @@ class RegraPadraoAproveitamentoStrategyTest {
     }
 
     @Test
+    void calcular_deveTruncarFracaoParaBaixoConformePoliticaDeNaoComputarFracoesDeHora() {
+        // Cenário real: certificado com 94h, categoria com 10% de aproveitamento.
+        // 94 * 10% = 9.4h -> deve truncar para 9h, nunca arredondar para 9h ou 10h por HALF_UP.
+        CategoriaAtividade categoria = categoriaPercentual(40, "10.00", null, null);
+
+        ResultadoCalculoCategoria resultado = strategy.calcular(
+            new ContextoCalculoAproveitamento(94, categoria, BigDecimal.ZERO, BigDecimal.ZERO, 200));
+
+        assertThat(resultado.horasAproveitaveis()).isEqualByComparingTo("9");
+        assertThat(resultado.horasAproveitaveis().scale()).isZero();
+    }
+
+    @Test
+    void calcular_deveTruncarNoveVirgulaOitoParaNove() {
+        // 98h a 10% = 9.8h antes do truncamento -> deve virar 9h, não arredondar para 10h.
+        CategoriaAtividade categoria = categoriaPercentual(40, "10.00", null, null);
+
+        ResultadoCalculoCategoria resultado = strategy.calcular(
+            new ContextoCalculoAproveitamento(98, categoria, BigDecimal.ZERO, BigDecimal.ZERO, 200));
+
+        assertThat(resultado.horasAproveitaveis()).isEqualByComparingTo("9");
+    }
+
+    @Test
+    void calcular_deveTruncarNoveVirgulaNoveParaNove() {
+        // 99h a 10% = 9.9h antes do truncamento -> deve virar 9h, não arredondar para 10h.
+        CategoriaAtividade categoria = categoriaPercentual(40, "10.00", null, null);
+
+        ResultadoCalculoCategoria resultado = strategy.calcular(
+            new ContextoCalculoAproveitamento(99, categoria, BigDecimal.ZERO, BigDecimal.ZERO, 200));
+
+        assertThat(resultado.horasAproveitaveis()).isEqualByComparingTo("9");
+    }
+
+    @Test
+    void calcular_deveTruncarHorasFixasFracionariasPorDefesa() {
+        // Convenção é cadastrar horasFixasPorComprovante sempre inteiro, mas o truncamento
+        // também é aplicado nesse ramo por defesa, caso um valor fracionário seja configurado.
+        CategoriaAtividade categoria = categoriaHorasFixas(100, new BigDecimal("15.90"), null, null);
+
+        ResultadoCalculoCategoria resultado = strategy.calcular(
+            new ContextoCalculoAproveitamento(10, categoria, BigDecimal.ZERO, BigDecimal.ZERO, 200));
+
+        assertThat(resultado.horasAproveitaveis()).isEqualByComparingTo("15");
+    }
+
+    @Test
     void calcular_deveAtribuirValorFixoIndependenteDaCargaLidaQuandoDentroDoIntervalo() {
         // "Participação em seminários/simpósios na Fatesg" — mín 2h, máx 4h, computa 2h fixas.
         CategoriaAtividade categoria = categoriaHorasFixas(100, BigDecimal.valueOf(2), 2, 4);
