@@ -18,6 +18,8 @@ interface FormularioCategoria {
   horasMaximasComprovante: number | null;
 }
 
+type StatusFiltro = 'TODAS' | 'ATIVAS' | 'INATIVAS';
+
 const FORMULARIO_VAZIO: FormularioCategoria = {
   id: null,
   nome: '',
@@ -46,88 +48,44 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
   standalone: true,
   imports: [FormsModule],
   template: `
-    <h1 class="mb-1 text-xl font-semibold text-slate-800">Categorias de Atividade</h1>
+    <div class="mb-1 flex items-center justify-between">
+      <h1 class="text-xl font-semibold text-slate-800">Categorias de Atividade</h1>
+      <button
+        type="button"
+        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        (click)="abrirNovo()"
+      >
+        + Nova Categoria
+      </button>
+    </div>
     <p class="mb-6 text-sm text-slate-500">
       Tabela de Atividades Complementares (Ensino, Pesquisa e Extensão) — piso e teto do comprovante, modo de cálculo e teto por categoria.
     </p>
 
-    <div class="mb-6 rounded-2xl bg-white p-5 shadow-sm">
-      <h2 class="mb-3 text-sm font-semibold text-slate-700">{{ formulario.id ? 'Editar categoria' : 'Nova categoria' }}</h2>
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <input
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm md:col-span-2"
-          placeholder="Nome da categoria"
-          [(ngModel)]="formulario.nome"
-        />
-        <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.eixoAcademico">
-          <option [ngValue]="null" disabled>Eixo acadêmico</option>
-          @for (eixo of eixos; track eixo) {
-            <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
-          }
-        </select>
-        <input
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          type="number"
-          min="1"
-          placeholder="Teto da categoria (h)"
-          [(ngModel)]="formulario.tetoHoras"
-        />
-
-        <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.modoCalculo">
-          @for (modo of modos; track modo) {
-            <option [ngValue]="modo">{{ modoLabel(modo) }}</option>
-          }
-        </select>
-
-        @if (formulario.modoCalculo === modoPercentual) {
-          <input
-            class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            type="number"
-            min="0"
-            max="100"
-            placeholder="% de aproveitamento"
-            [(ngModel)]="formulario.percentualAproveitamento"
-          />
-        } @else {
-          <input
-            class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            type="number"
-            min="0"
-            placeholder="Horas fixas por comprovante"
-            [(ngModel)]="formulario.horasFixasPorComprovante"
-          />
+    <div class="mb-4 flex flex-wrap items-center gap-3">
+      <input
+        type="text"
+        class="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        placeholder="Buscar por nome..."
+        [(ngModel)]="termoBusca"
+      />
+      <select
+        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        [(ngModel)]="eixoFiltro"
+      >
+        <option [ngValue]="null">Todos os eixos</option>
+        @for (eixo of eixos; track eixo) {
+          <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
         }
-
-        <input
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          type="number"
-          min="0"
-          placeholder="Mín. horas do comprovante (opcional)"
-          [(ngModel)]="formulario.horasMinimasComprovante"
-        />
-        <input
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          type="number"
-          min="0"
-          placeholder="Máx. horas do comprovante (opcional)"
-          [(ngModel)]="formulario.horasMaximasComprovante"
-        />
-      </div>
-      <div class="mt-3 flex gap-2">
-        <button
-          type="button"
-          class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-          [disabled]="salvando()"
-          (click)="salvar()"
-        >
-          {{ formulario.id ? 'Salvar alterações' : 'Criar categoria' }}
-        </button>
-        @if (formulario.id) {
-          <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600" (click)="limparFormulario()">
-            Cancelar edição
-          </button>
-        }
-      </div>
+      </select>
+      <select
+        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        [(ngModel)]="statusFiltro"
+      >
+        <option value="TODAS">Todos os status</option>
+        <option value="ATIVAS">Ativas</option>
+        <option value="INATIVAS">Inativas</option>
+      </select>
     </div>
 
     <div class="overflow-hidden rounded-2xl bg-white shadow-sm">
@@ -143,7 +101,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
-          @for (categoria of categorias(); track categoria.id) {
+          @for (categoria of listaFiltrada(); track categoria.id) {
             <tr>
               <td class="px-4 py-3 font-medium text-slate-800">{{ categoria.nome }}</td>
               <td class="px-4 py-3 text-slate-600">{{ eixoLabel(categoria.eixoAcademico) }}</td>
@@ -164,22 +122,117 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
                 </span>
               </td>
               <td class="flex justify-end gap-3 px-4 py-3 text-right">
-                <button type="button" class="text-blue-600 hover:underline" (click)="editar(categoria)">Editar</button>
+                <button type="button" class="text-blue-600 hover:underline" (click)="abrirEdicao(categoria)">Editar</button>
                 <button type="button" class="text-slate-500 hover:underline" (click)="alternarAtiva(categoria)">
                   {{ categoria.ativa ? 'Desativar' : 'Ativar' }}
                 </button>
               </td>
             </tr>
+          } @empty {
+            <tr>
+              <td class="px-4 py-8 text-center text-sm text-slate-500" colspan="6">Nenhuma categoria encontrada com esses filtros.</td>
+            </tr>
           }
         </tbody>
       </table>
     </div>
+
+    @if (modalAberto()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" (click)="fecharModal()">
+        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" (click)="$event.stopPropagation()">
+          <h2 class="mb-4 text-base font-semibold text-slate-800">
+            {{ categoriaEmEdicaoNome ? 'Editar Categoria: ' + categoriaEmEdicaoNome : 'Nova Categoria' }}
+          </h2>
+
+          <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <input
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm md:col-span-2"
+              placeholder="Nome da categoria"
+              [(ngModel)]="formulario.nome"
+            />
+            <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.eixoAcademico">
+              <option [ngValue]="null" disabled>Eixo acadêmico</option>
+              @for (eixo of eixos; track eixo) {
+                <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
+              }
+            </select>
+            <input
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              type="number"
+              min="1"
+              placeholder="Teto da categoria (h)"
+              [(ngModel)]="formulario.tetoHoras"
+            />
+
+            <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.modoCalculo">
+              @for (modo of modos; track modo) {
+                <option [ngValue]="modo">{{ modoLabel(modo) }}</option>
+              }
+            </select>
+
+            @if (formulario.modoCalculo === modoPercentual) {
+              <input
+                class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                type="number"
+                min="0"
+                max="100"
+                placeholder="% de aproveitamento"
+                [(ngModel)]="formulario.percentualAproveitamento"
+              />
+            } @else {
+              <input
+                class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                type="number"
+                min="0"
+                placeholder="Horas fixas por comprovante"
+                [(ngModel)]="formulario.horasFixasPorComprovante"
+              />
+            }
+
+            <input
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              type="number"
+              min="0"
+              placeholder="Mín. horas do comprovante (opcional)"
+              [(ngModel)]="formulario.horasMinimasComprovante"
+            />
+            <input
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              type="number"
+              min="0"
+              placeholder="Máx. horas do comprovante (opcional)"
+              [(ngModel)]="formulario.horasMaximasComprovante"
+            />
+          </div>
+
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600" (click)="fecharModal()">
+              Cancelar
+            </button>
+            <button
+              type="button"
+              class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              [disabled]="salvando()"
+              (click)="salvar()"
+            >
+              {{ categoriaEmEdicaoNome ? 'Salvar Alterações' : 'Criar categoria' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class CategoriasComponent implements OnInit {
   protected readonly categorias = signal<CategoriaResponse[]>([]);
   protected readonly salvando = signal(false);
+  protected readonly modalAberto = signal(false);
   protected formulario: FormularioCategoria = { ...FORMULARIO_VAZIO };
+  protected categoriaEmEdicaoNome: string | null = null;
+
+  protected termoBusca = '';
+  protected eixoFiltro: EixoAcademico | null = null;
+  protected statusFiltro: StatusFiltro = 'TODAS';
 
   protected readonly eixos = Object.values(EixoAcademico);
   protected readonly modos = Object.values(ModoCalculoCategoria);
@@ -196,7 +249,33 @@ export class CategoriasComponent implements OnInit {
     this.categoriaService.listar().subscribe((categorias) => this.categorias.set(categorias));
   }
 
-  editar(categoria: CategoriaResponse): void {
+  protected listaFiltrada(): CategoriaResponse[] {
+    const termo = this.normalizar(this.termoBusca.trim());
+    return this.categorias().filter((categoria) => {
+      const nomeCorresponde = !termo || this.normalizar(categoria.nome).includes(termo);
+      const eixoCorresponde = !this.eixoFiltro || categoria.eixoAcademico === this.eixoFiltro;
+      const statusCorresponde =
+        this.statusFiltro === 'TODAS' ||
+        (this.statusFiltro === 'ATIVAS' && categoria.ativa) ||
+        (this.statusFiltro === 'INATIVAS' && !categoria.ativa);
+      return nomeCorresponde && eixoCorresponde && statusCorresponde;
+    });
+  }
+
+  private normalizar(texto: string): string {
+    return texto
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase();
+  }
+
+  abrirNovo(): void {
+    this.formulario = { ...FORMULARIO_VAZIO };
+    this.categoriaEmEdicaoNome = null;
+    this.modalAberto.set(true);
+  }
+
+  abrirEdicao(categoria: CategoriaResponse): void {
     this.formulario = {
       id: categoria.id,
       nome: categoria.nome,
@@ -208,10 +287,14 @@ export class CategoriasComponent implements OnInit {
       horasMinimasComprovante: categoria.horasMinimasComprovante,
       horasMaximasComprovante: categoria.horasMaximasComprovante,
     };
+    this.categoriaEmEdicaoNome = categoria.nome;
+    this.modalAberto.set(true);
   }
 
-  limparFormulario(): void {
+  fecharModal(): void {
+    this.modalAberto.set(false);
     this.formulario = { ...FORMULARIO_VAZIO };
+    this.categoriaEmEdicaoNome = null;
   }
 
   salvar(): void {
@@ -252,7 +335,7 @@ export class CategoriasComponent implements OnInit {
       next: () => {
         this.salvando.set(false);
         this.notification.sucesso('Categoria salva com sucesso.');
-        this.limparFormulario();
+        this.fecharModal();
         this.carregar();
       },
       error: () => this.salvando.set(false),
