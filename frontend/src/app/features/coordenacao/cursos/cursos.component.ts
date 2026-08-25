@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { CursoService } from '../../../core/services/curso.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CursoRequest, CursoResponse } from '../../../core/models/dto';
+import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 
 interface FormularioCurso {
   id: number | null;
@@ -16,7 +17,7 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaComp
 @Component({
   selector: 'app-cursos',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ApenasInteirosDirective],
   template: `
     <div class="mb-1 flex items-center justify-between">
       <h1 class="text-xl font-semibold text-slate-800">Cursos</h1>
@@ -86,6 +87,7 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaComp
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 type="number"
                 min="1"
+                appApenasInteiros
                 placeholder="Horas Complementares Exigidas (h)"
                 [(ngModel)]="formulario.cargaHorariaComplementarExigida"
               />

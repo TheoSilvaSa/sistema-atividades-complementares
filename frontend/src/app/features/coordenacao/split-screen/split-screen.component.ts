@@ -11,11 +11,12 @@ import { NotificationService } from '../../../core/services/notification.service
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
 import { AcaoAuditoria, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
+import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 
 @Component({
   selector: 'app-split-screen',
   standalone: true,
-  imports: [FormsModule, DatePipe, DecimalPipe],
+  imports: [FormsModule, DatePipe, DecimalPipe, ApenasInteirosDirective],
   template: `
     @if (dados(); as d) {
       <div class="mb-4 flex items-center justify-between">
@@ -94,6 +95,7 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabe
                 id="carga"
                 type="number"
                 min="1"
+                appApenasInteiros
                 class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 [(ngModel)]="cargaHorariaEditavel"
                 (ngModelChange)="aoAlterarInputsDeSimulacao()"

@@ -5,6 +5,7 @@ import { CategoriaService } from '../../../core/services/categoria.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaRequest, CategoriaResponse } from '../../../core/models/dto';
 import { EixoAcademico, ModoCalculoCategoria } from '../../../core/models/enums';
+import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 
 interface FormularioCategoria {
   id: number | null;
@@ -46,7 +47,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
 @Component({
   selector: 'app-categorias',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ApenasInteirosDirective],
   template: `
     <div class="mb-1 flex items-center justify-between">
       <h1 class="text-xl font-semibold text-slate-800">Categorias de Atividade</h1>
@@ -160,6 +161,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               type="number"
               min="1"
+              appApenasInteiros
               placeholder="Teto da categoria (h)"
               [(ngModel)]="formulario.tetoHoras"
             />
@@ -184,6 +186,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
                 class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 type="number"
                 min="0"
+                appApenasInteiros
                 placeholder="Horas fixas por comprovante"
                 [(ngModel)]="formulario.horasFixasPorComprovante"
               />
@@ -193,6 +196,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               type="number"
               min="0"
+              appApenasInteiros
               placeholder="Mín. horas do comprovante (opcional)"
               [(ngModel)]="formulario.horasMinimasComprovante"
             />
@@ -200,6 +204,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               type="number"
               min="0"
+              appApenasInteiros
               placeholder="Máx. horas do comprovante (opcional)"
               [(ngModel)]="formulario.horasMaximasComprovante"
             />
