@@ -1,0 +1,32 @@
+# Ferramentas de IA e IDEs locais
+.claude/
+.idea/
+.vscode/
+*.iml
+
+# Java / Maven / Spring Boot (Backend)
+backend/target/
+backend/*.class
+backend/*.jar
+backend/.mvn/wrapper/maven-wrapper.jar
+target/
+*.class
+*.jar
+
+# Node / Angular (Frontend)
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+node_modules/
+dist/
+.angular/
+.npm/
+
+# Variáveis sensíveis e credenciais
+.env
+*.pem
+*.key
+
+# Logs e arquivos de execução
+*.log
+.docker-data/
