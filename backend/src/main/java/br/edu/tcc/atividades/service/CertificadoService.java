@@ -18,6 +18,7 @@ import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.response.DashboardAlunoResponse;
+import br.edu.tcc.atividades.dto.response.DocumentoResponse;
 import br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse;
 import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
 import br.edu.tcc.atividades.exception.DuplicidadeDocumentoException;
@@ -130,6 +131,22 @@ public class CertificadoService {
 
         return new DashboardAlunoResponse(
             cargaHorariaComplementarExigida, totalAproveitado, percentualConcluido, distribuicaoPorCategoria);
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentoResponse obterDocumento(Long protocoloId, String emailAluno) {
+        Usuario aluno = buscarAluno(emailAluno);
+        Protocolo protocolo = protocoloRepository.findById(protocoloId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Protocolo não encontrado: id=" + protocoloId));
+
+        if (!protocolo.getAluno().getEmail().equals(aluno.getEmail())) {
+            throw new RecursoNaoEncontradoException("Protocolo não encontrado: id=" + protocoloId);
+        }
+
+        Documento documento = documentoRepository.findByProtocoloId(protocoloId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Documento não encontrado para o protocolo: id=" + protocoloId));
+
+        return new DocumentoResponse(s3Service.gerarPresignedUrl(documento.getPath()));
     }
 
     private void validarArquivo(MultipartFile arquivo) {

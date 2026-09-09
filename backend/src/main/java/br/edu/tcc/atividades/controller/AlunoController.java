@@ -7,6 +7,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -16,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import br.edu.tcc.atividades.dto.request.UploadCertificadoRequest;
 import br.edu.tcc.atividades.dto.response.CategoriaResponse;
 import br.edu.tcc.atividades.dto.response.DashboardAlunoResponse;
+import br.edu.tcc.atividades.dto.response.DocumentoResponse;
 import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
 import br.edu.tcc.atividades.service.CategoriaAtividadeService;
 import br.edu.tcc.atividades.service.CertificadoService;
@@ -52,5 +54,10 @@ public class AlunoController {
     @GetMapping("/dashboard")
     public ResponseEntity<DashboardAlunoResponse> dashboard(Authentication authentication) {
         return ResponseEntity.ok(certificadoService.dashboard(authentication.getName()));
+    }
+
+    @GetMapping("/certificados/{id}/documento")
+    public ResponseEntity<DocumentoResponse> obterDocumento(@PathVariable Long id, Authentication authentication) {
+        return ResponseEntity.ok(certificadoService.obterDocumento(id, authentication.getName()));
     }
 }

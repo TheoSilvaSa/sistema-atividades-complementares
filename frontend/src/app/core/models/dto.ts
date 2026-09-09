@@ -154,3 +154,7 @@ export interface SplitScreenResponse {
   justificativaDecisao: string | null;
   avaliadoPorNome: string | null;
 }
+
+export interface DocumentoResponse {
+  presignedUrl: string;
+}
