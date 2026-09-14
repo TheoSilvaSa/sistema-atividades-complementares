@@ -1,7 +1,8 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { TriagemService } from '../../../core/services/triagem.service';
@@ -65,16 +66,26 @@ const STATUS_POR_ABA: Record<AbaTriagem, StatusProtocolo[]> = {
         </button>
       </div>
 
-      <select
-        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        [(ngModel)]="categoriaFiltro"
-        (ngModelChange)="carregar()"
-      >
-        <option [ngValue]="undefined">Todas as categorias</option>
-        @for (categoria of categorias(); track categoria.id) {
-          <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
-        }
-      </select>
+      <div class="flex gap-2">
+        <input
+          type="text"
+          placeholder="Buscar por nome ou matrícula do aluno"
+          class="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          [(ngModel)]="nomeFiltro"
+          (ngModelChange)="aoDigitarBusca($event)"
+        />
+
+        <select
+          class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          [(ngModel)]="categoriaFiltro"
+          (ngModelChange)="carregar()"
+        >
+          <option [ngValue]="undefined">Todas as categorias</option>
+          @for (categoria of categorias(); track categoria.id) {
+            <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
+          }
+        </select>
+      </div>
     </div>
 
     @if (pagina(); as p) {
@@ -158,12 +169,13 @@ const STATUS_POR_ABA: Record<AbaTriagem, StatusProtocolo[]> = {
     }
   `,
 })
-export class TriagemComponent implements OnInit {
+export class TriagemComponent implements OnInit, OnDestroy {
   protected readonly abaAtiva = signal<AbaTriagem>('REGULAR');
   protected readonly pagina = signal<Page<TriagemItemResponse> | null>(null);
   protected readonly categorias = signal<CategoriaResponse[]>([]);
   protected readonly carregando = signal(true);
   protected categoriaFiltro: number | undefined;
+  protected nomeFiltro = '';
   private paginaAtual = 0;
 
   protected readonly statusLabel = statusLabel;
@@ -174,9 +186,23 @@ export class TriagemComponent implements OnInit {
   private readonly categoriaService = inject(CategoriaService);
   private readonly router = inject(Router);
 
+  /** Evita disparar uma requisição a cada tecla digitada: aguarda uma pausa na digitação e
+   * ignora reemissões do mesmo termo (ex.: focus/blur sem alteração de texto). */
+  private readonly buscaSubject = new Subject<string>();
+  private readonly buscaSubscription: Subscription = this.buscaSubject
+    .pipe(debounceTime(300), distinctUntilChanged())
+    .subscribe(() => {
+      this.paginaAtual = 0;
+      this.carregar();
+    });
+
   ngOnInit(): void {
     this.categoriaService.listarAtivas().subscribe((categorias) => this.categorias.set(categorias));
     this.carregar();
+  }
+
+  ngOnDestroy(): void {
+    this.buscaSubscription.unsubscribe();
   }
 
   selecionarAba(aba: AbaTriagem): void {
@@ -190,10 +216,22 @@ export class TriagemComponent implements OnInit {
     this.carregar();
   }
 
+  /** O termo buscado persiste ao trocar de aba/categoria, permitindo inspecionar o fluxo
+   * regular, as exceções e o histórico do mesmo aluno sem redigitar a busca. */
+  aoDigitarBusca(termo: string): void {
+    this.buscaSubject.next(termo);
+  }
+
   carregar(): void {
     this.carregando.set(true);
     this.triagemService
-      .listarTriagem(STATUS_POR_ABA[this.abaAtiva()], this.paginaAtual, TAMANHO_PAGINA, this.categoriaFiltro)
+      .listarTriagem(
+        STATUS_POR_ABA[this.abaAtiva()],
+        this.paginaAtual,
+        TAMANHO_PAGINA,
+        this.categoriaFiltro,
+        this.nomeFiltro,
+      )
       .subscribe({
         next: (pagina) => {
           this.pagina.set(pagina);

@@ -43,14 +43,14 @@ public class ProtocoloTriagemService {
     private final AuditoriaService auditoriaService;
 
     @Transactional(readOnly = true)
-    public Page<TriagemItemResponse> listarTriagem(List<StatusProtocolo> status, Long categoriaId, Pageable pageable) {
+    public Page<TriagemItemResponse> listarTriagem(List<StatusProtocolo> status, Long categoriaId, String termoBusca,
+                                                     Pageable pageable) {
         List<StatusProtocolo> statusFiltro = (status == null || status.isEmpty())
             ? List.of(StatusProtocolo.AGUARDANDO_AUDITORIA)
             : status;
+        String termoFiltro = StringUtils.hasText(termoBusca) ? termoBusca.trim() : null;
 
-        Page<Protocolo> pagina = categoriaId != null
-            ? protocoloRepository.findByStatusInAndCategoriaId(statusFiltro, categoriaId, pageable)
-            : protocoloRepository.findByStatusIn(statusFiltro, pageable);
+        Page<Protocolo> pagina = protocoloRepository.buscarPorFiltros(statusFiltro, categoriaId, termoFiltro, pageable);
 
         return pagina.map(this::mapToTriagemItem);
     }

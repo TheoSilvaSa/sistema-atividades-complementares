@@ -25,6 +25,7 @@ export class TriagemService {
     page: number,
     size: number,
     categoriaId?: number,
+    termoBusca?: string,
   ): Observable<Page<TriagemItemResponse>> {
     let params = new HttpParams().set('page', page).set('size', size);
     status.forEach((s) => {
@@ -32,6 +33,9 @@ export class TriagemService {
     });
     if (categoriaId) {
       params = params.set('categoriaId', categoriaId);
+    }
+    if (termoBusca) {
+      params = params.set('termoBusca', termoBusca);
     }
     return this.http.get<Page<TriagemItemResponse>>(`${this.baseUrl}/triagem`, { params });
   }

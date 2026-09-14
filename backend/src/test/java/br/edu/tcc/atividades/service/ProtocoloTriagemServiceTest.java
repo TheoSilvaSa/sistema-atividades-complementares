@@ -1,23 +1,35 @@
 package br.edu.tcc.atividades.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
+import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
+import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoAuditoria;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
+import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
 import br.edu.tcc.atividades.repository.DocumentoRepository;
@@ -80,5 +92,63 @@ class ProtocoloTriagemServiceTest {
             protocoloTriagemService.decidir(PROTOCOLO_ID, request, "coordenador@teste.com", httpRequest))
             .isInstanceOf(RegraNegocioException.class)
             .hasMessage("Protocolo já finalizado não permite novas decisões.");
+    }
+
+    @Test
+    void listarTriagem_deveUsarStatusPadraoQuandoNaoInformado() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(protocoloRepository.buscarPorFiltros(any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(List.of()));
+
+        protocoloTriagemService.listarTriagem(null, null, null, pageable);
+
+        verify(protocoloRepository).buscarPorFiltros(
+            eq(List.of(StatusProtocolo.AGUARDANDO_AUDITORIA)), isNull(), isNull(), eq(pageable));
+    }
+
+    @Test
+    void listarTriagem_deveRepassarCategoriaETermoBuscaTrimado() {
+        Pageable pageable = PageRequest.of(0, 10);
+        List<StatusProtocolo> statusFiltro = List.of(StatusProtocolo.REVISAO_NECESSARIA);
+        when(protocoloRepository.buscarPorFiltros(any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(List.of()));
+
+        protocoloTriagemService.listarTriagem(statusFiltro, 5L, "  joão  ", pageable);
+
+        verify(protocoloRepository).buscarPorFiltros(eq(statusFiltro), eq(5L), eq("joão"), eq(pageable));
+    }
+
+    @Test
+    void listarTriagem_deveConverterTermoBuscaEmBrancoParaNulo() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(protocoloRepository.buscarPorFiltros(any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(List.of()));
+
+        protocoloTriagemService.listarTriagem(null, null, "   ", pageable);
+
+        verify(protocoloRepository).buscarPorFiltros(any(), isNull(), isNull(), eq(pageable));
+    }
+
+    @Test
+    void listarTriagem_deveMapearAlunoECategoriaDoProtocoloNoItemRetornado() {
+        Usuario aluno = Usuario.builder().id(1L).nome("Ana Souza").matricula("2023001").build();
+        CategoriaAtividade categoria = CategoriaAtividade.builder().id(2L).nome("Monitoria").build();
+        Protocolo protocolo = Protocolo.builder()
+            .id(10L)
+            .aluno(aluno)
+            .categoria(categoria)
+            .status(StatusProtocolo.AGUARDANDO_AUDITORIA)
+            .build();
+        Pageable pageable = PageRequest.of(0, 10);
+        when(protocoloRepository.buscarPorFiltros(any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(List.of(protocolo)));
+
+        Page<TriagemItemResponse> resultado = protocoloTriagemService.listarTriagem(null, null, "Ana", pageable);
+
+        assertThat(resultado.getContent()).hasSize(1);
+        TriagemItemResponse item = resultado.getContent().get(0);
+        assertThat(item.alunoNome()).isEqualTo("Ana Souza");
+        assertThat(item.alunoMatricula()).isEqualTo("2023001");
+        assertThat(item.categoriaNome()).isEqualTo("Monitoria");
     }
 }

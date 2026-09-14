@@ -85,6 +85,7 @@ class CoordenacaoProtocoloIntegrationTest {
     private S3Service s3Service;
 
     private Protocolo protocolo;
+    private CategoriaAtividade categoria;
     private String tokenCoordenador;
 
     @BeforeEach
@@ -94,7 +95,7 @@ class CoordenacaoProtocoloIntegrationTest {
             .cargaHorariaComplementarExigida(200)
             .build());
 
-        CategoriaAtividade categoria = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
+        categoria = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
             .nome("Monitoria")
             .tetoHoras(100)
             .eixoAcademico(EixoAcademico.EXTENSAO)
@@ -143,9 +144,43 @@ class CoordenacaoProtocoloIntegrationTest {
 
     @Test
     void triagem_deveListarProtocoloAguardandoAuditoria() throws Exception {
-        mockMvc.perform(get("/api/coordenacao/triagem").header("Authorization", "Bearer " + tokenCoordenador))
+        // Filtra pela categoria criada neste teste (id sempre novo) para isolar o resultado de
+        // protocolos pré-existentes na base — sem esse filtro, "$.content[0]" poderia apontar
+        // para um registro antigo de outra massa de dados, e não para o protocolo deste teste.
+        mockMvc.perform(get("/api/coordenacao/triagem")
+                .param("categoriaId", categoria.getId().toString())
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.content[0].protocoloId").value(protocolo.getId()))
+            .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void triagem_deveFiltrarPorNomeDoAlunoIgnorandoCaixa() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/triagem")
+                .param("termoBusca", "protocolo")
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.content[0].protocoloId").value(protocolo.getId()))
+            .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void triagem_deveFiltrarPorMatriculaDoAluno() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/triagem")
+                .param("termoBusca", "2024003")
+                .header("Authorization", "Bearer " + tokenCoordenador))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.content[0].protocoloId").value(protocolo.getId()));
+    }
+
+    @Test
+    void triagem_naoDeveRetornarProtocoloQuandoTermoBuscaNaoCorresponde() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/triagem")
+                .param("termoBusca", "Aluno Inexistente")
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.content").isEmpty());
     }
 
     @Test

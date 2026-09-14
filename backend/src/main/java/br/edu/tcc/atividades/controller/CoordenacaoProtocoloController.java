@@ -38,8 +38,9 @@ public class CoordenacaoProtocoloController {
     public ResponseEntity<Page<TriagemItemResponse>> triagem(
             @RequestParam(required = false) List<StatusProtocolo> status,
             @RequestParam(required = false) Long categoriaId,
+            @RequestParam(required = false) String termoBusca,
             @PageableDefault(size = 20, sort = "dataEnvio") Pageable pageable) {
-        return ResponseEntity.ok(protocoloTriagemService.listarTriagem(status, categoriaId, pageable));
+        return ResponseEntity.ok(protocoloTriagemService.listarTriagem(status, categoriaId, termoBusca, pageable));
     }
 
     @GetMapping("/protocolos/{id}/split-screen")

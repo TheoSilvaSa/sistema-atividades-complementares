@@ -15,9 +15,15 @@ import br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse;
 
 public interface ProtocoloRepository extends JpaRepository<Protocolo, Long> {
 
-    Page<Protocolo> findByStatusIn(List<StatusProtocolo> statuses, Pageable pageable);
-
-    Page<Protocolo> findByStatusInAndCategoriaId(List<StatusProtocolo> statuses, Long categoriaId, Pageable pageable);
+    @Query("select p from Protocolo p join p.aluno a where p.status in :statuses "
+        + "and (:categoriaId is null or p.categoria.id = :categoriaId) "
+        + "and (:termoBusca is null "
+        + "or lower(a.nome) like lower(concat('%', cast(:termoBusca as string), '%')) "
+        + "or a.matricula like concat('%', cast(:termoBusca as string), '%'))")
+    Page<Protocolo> buscarPorFiltros(@Param("statuses") List<StatusProtocolo> statuses,
+                                      @Param("categoriaId") Long categoriaId,
+                                      @Param("termoBusca") String termoBusca,
+                                      Pageable pageable);
 
     List<Protocolo> findByCategoriaId(Long categoriaId);
 
