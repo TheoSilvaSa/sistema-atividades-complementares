@@ -16,6 +16,8 @@ import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Documento;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
+import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.response.DashboardAlunoResponse;
 import br.edu.tcc.atividades.dto.response.DocumentoResponse;
@@ -69,6 +71,7 @@ public class CertificadoService {
         String keyAProcessar = s3Service.uploadParaProcessar(conteudo, arquivo.getOriginalFilename(), contentType);
 
         TextractExtractionResult resultadoOcr = textractService.analisarDocumento(conteudoParaOcr, contentType, aluno.getNome());
+        resultadoOcr = aplicarCargaHorariaTabeladaSeAplicavel(categoria, resultadoOcr);
 
         StatusProtocolo status = resultadoOcr.motivoRevisao() != null
             ? StatusProtocolo.REVISAO_NECESSARIA
@@ -147,6 +150,35 @@ public class CertificadoService {
             .orElseThrow(() -> new RecursoNaoEncontradoException("Documento não encontrado para o protocolo: id=" + protocoloId));
 
         return new DocumentoResponse(s3Service.gerarPresignedUrl(documento.getPath()));
+    }
+
+    /**
+     * Categorias de carga horária tabelada (ex.: "Trabalho voluntário", 5h fixas) atestam a
+     * ocorrência de um fato, não trazem número impresso no comprovante — cobrar isso do OCR
+     * gera fila de exceção indevida e, pior, faria o motor de cálculo zerar o aproveitamento
+     * (RegraPadraoAproveitamentoStrategy trata carga nula como "abaixo do piso"). Quando o
+     * único problema identificado foi a ausência de carga horária, assume-se o valor definido
+     * no regulamento para a categoria. Outros gatilhos (baixa confiança, divergência de nome)
+     * continuam valendo normalmente.
+     */
+    private TextractExtractionResult aplicarCargaHorariaTabeladaSeAplicavel(CategoriaAtividade categoria,
+                                                                             TextractExtractionResult resultadoOcr) {
+        boolean categoriaTemCargaTabelada = categoria.getModoCalculo() == ModoCalculoCategoria.HORAS_FIXAS;
+        boolean unicoProblemaFoiCargaHorariaAusente = resultadoOcr.motivoRevisao() == MotivoRevisao.CARGA_HORARIA_NAO_IDENTIFICADA;
+
+        if (!categoriaTemCargaTabelada || !unicoProblemaFoiCargaHorariaAusente) {
+            return resultadoOcr;
+        }
+
+        return new TextractExtractionResult(
+            resultadoOcr.nomeAlunoDetectado(),
+            resultadoOcr.confiancaNome(),
+            categoria.getHorasFixasPorComprovante().intValue(),
+            resultadoOcr.confiancaCargaHoraria(),
+            resultadoOcr.dataEvento(),
+            resultadoOcr.confiancaDataEvento(),
+            resultadoOcr.confiancaOcr(),
+            null);
     }
 
     private void validarArquivo(MultipartFile arquivo) {

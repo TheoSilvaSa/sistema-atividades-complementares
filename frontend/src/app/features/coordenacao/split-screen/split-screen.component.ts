@@ -9,7 +9,7 @@ import { CategoriaService } from '../../../core/services/categoria.service';
 import { TriagemService } from '../../../core/services/triagem.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
-import { AcaoAuditoria, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
+import { AcaoAuditoria, ModoCalculoCategoria, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 
@@ -83,7 +83,7 @@ import { ApenasInteirosDirective } from '../../../shared/directives/apenas-intei
                 id="categoria"
                 class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 [(ngModel)]="categoriaSelecionada"
-                (ngModelChange)="aoAlterarInputsDeSimulacao()"
+                (ngModelChange)="aoAlterarCategoria()"
               >
                 @for (categoria of categorias(); track categoria.id) {
                   <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
@@ -237,7 +237,10 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.protocoloId = Number(this.route.snapshot.paramMap.get('id'));
-    this.categoriaService.listarAtivas().subscribe((categorias) => this.categorias.set(categorias));
+    this.categoriaService.listarAtivas().subscribe((categorias) => {
+      this.categorias.set(categorias);
+      this.preencherCargaHorariaTabeladaSeAplicavel(this.categoriaSelecionada);
+    });
 
     this.triagemService.splitScreen(this.protocoloId).subscribe({
       next: (dados) => {
@@ -245,6 +248,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
         this.valoresOriginais = { categoriaId: dados.categoriaId, cargaHorariaDeclarada: dados.cargaHorariaDetectada };
         this.categoriaSelecionada = dados.categoriaId;
         this.cargaHorariaEditavel = dados.cargaHorariaDetectada;
+        this.preencherCargaHorariaTabeladaSeAplicavel(dados.categoriaId);
         this.carregando.set(false);
       },
       error: () => this.carregando.set(false),
@@ -264,6 +268,28 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected aoAlterarInputsDeSimulacao(): void {
     if (this.sugestao() !== null) {
       this.sugestao.set(null);
+    }
+  }
+
+  /** Troca manual de categoria: além de invalidar a prévia, sugere a carga horária tabelada
+   * quando a categoria escolhida for de horas fixas, já que o valor não varia por comprovante. */
+  protected aoAlterarCategoria(): void {
+    this.aoAlterarInputsDeSimulacao();
+    this.preencherCargaHorariaTabeladaSeAplicavel(this.categoriaSelecionada, true);
+  }
+
+  /** Categorias de horas fixas (ex.: doação de sangue) não têm um número impresso no comprovante
+   * para o OCR extrair, então o campo fica pré-preenchido com o valor tabelado da categoria para
+   * facilitar a conferência — mas segue editável. Categorias percentuais não são tocadas: sem
+   * carga horária detectada, o campo permanece vazio. */
+  private preencherCargaHorariaTabeladaSeAplicavel(categoriaId: number | null, forcar = false): void {
+    if (categoriaId === null || (!forcar && this.cargaHorariaEditavel !== null)) {
+      return;
+    }
+
+    const categoria = this.categorias().find((c) => c.id === categoriaId);
+    if (categoria?.modoCalculo === ModoCalculoCategoria.HORAS_FIXAS && categoria.horasFixasPorComprovante !== null) {
+      this.cargaHorariaEditavel = categoria.horasFixasPorComprovante;
     }
   }
 
