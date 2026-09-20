@@ -6,6 +6,7 @@ import { NotificationService } from '../../../core/services/notification.service
 import { CategoriaRequest, CategoriaResponse } from '../../../core/models/dto';
 import { EixoAcademico, ModoCalculoCategoria } from '../../../core/models/enums';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
+import { normalizarTexto } from '../../../shared/utils/texto.util';
 
 interface FormularioCategoria {
   id: number | null;
@@ -255,9 +256,9 @@ export class CategoriasComponent implements OnInit {
   }
 
   protected listaFiltrada(): CategoriaResponse[] {
-    const termo = this.normalizar(this.termoBusca.trim());
+    const termo = normalizarTexto(this.termoBusca.trim());
     return this.categorias().filter((categoria) => {
-      const nomeCorresponde = !termo || this.normalizar(categoria.nome).includes(termo);
+      const nomeCorresponde = !termo || normalizarTexto(categoria.nome).includes(termo);
       const eixoCorresponde = !this.eixoFiltro || categoria.eixoAcademico === this.eixoFiltro;
       const statusCorresponde =
         this.statusFiltro === 'TODAS' ||
@@ -265,13 +266,6 @@ export class CategoriasComponent implements OnInit {
         (this.statusFiltro === 'INATIVAS' && !categoria.ativa);
       return nomeCorresponde && eixoCorresponde && statusCorresponde;
     });
-  }
-
-  private normalizar(texto: string): string {
-    return texto
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .toLowerCase();
   }
 
   abrirNovo(): void {

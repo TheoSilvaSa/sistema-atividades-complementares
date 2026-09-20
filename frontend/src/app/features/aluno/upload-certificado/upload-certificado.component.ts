@@ -6,6 +6,7 @@ import { Router } from '@angular/router';
 import { CertificadoService } from '../../../core/services/certificado.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse } from '../../../core/models/dto';
+import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
 
 const TAMANHO_MAXIMO_BYTES = 5 * 1024 * 1024;
 const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -13,7 +14,7 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
 @Component({
   selector: 'app-upload-certificado',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, CategoriaSelectComponent],
   template: `
     <div class="mx-auto max-w-xl">
       <h1 class="mb-1 text-xl font-semibold text-slate-800">Enviar Certificado</h1>
@@ -23,16 +24,9 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
 
       <div class="rounded-2xl bg-white p-6 shadow-sm">
         <label class="mb-1 block text-sm font-medium text-slate-700" for="categoria">Categoria da atividade</label>
-        <select
-          id="categoria"
-          class="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          [(ngModel)]="categoriaId"
-        >
-          <option [ngValue]="null" disabled>Selecione uma categoria</option>
-          @for (categoria of categorias(); track categoria.id) {
-            <option [ngValue]="categoria.id">{{ categoria.nome }} (teto {{ categoria.tetoHoras }}h · {{ categoria.percentualAproveitamento }}%)</option>
-          }
-        </select>
+        <div class="mb-4">
+          <app-categoria-select id="categoria" [categorias]="categorias()" [(ngModel)]="categoriaId" />
+        </div>
 
         <label class="mb-1 block text-sm font-medium text-slate-700" for="arquivo">Arquivo do certificado</label>
         <input

@@ -12,11 +12,12 @@ import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse 
 import { AcaoAuditoria, ModoCalculoCategoria, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
+import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
 
 @Component({
   selector: 'app-split-screen',
   standalone: true,
-  imports: [FormsModule, DatePipe, DecimalPipe, ApenasInteirosDirective],
+  imports: [FormsModule, DatePipe, DecimalPipe, ApenasInteirosDirective, CategoriaSelectComponent],
   template: `
     @if (dados(); as d) {
       <div class="mb-4 flex items-center justify-between">
@@ -79,16 +80,14 @@ import { ApenasInteirosDirective } from '../../../shared/directives/apenas-intei
               <h2 class="mb-3 text-sm font-semibold text-slate-700">Recálculo de aproveitamento</h2>
 
               <label class="mb-1 block text-xs font-medium text-slate-600" for="categoria">Categoria</label>
-              <select
-                id="categoria"
-                class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                [(ngModel)]="categoriaSelecionada"
-                (ngModelChange)="aoAlterarCategoria()"
-              >
-                @for (categoria of categorias(); track categoria.id) {
-                  <option [ngValue]="categoria.id">{{ categoria.nome }}</option>
-                }
-              </select>
+              <div class="mb-3">
+                <app-categoria-select
+                  id="categoria"
+                  [categorias]="categorias()"
+                  [(ngModel)]="categoriaSelecionada"
+                  (ngModelChange)="aoAlterarCategoria()"
+                />
+              </div>
 
               <label class="mb-1 block text-xs font-medium text-slate-600" for="carga">Carga horária declarada (h)</label>
               <input

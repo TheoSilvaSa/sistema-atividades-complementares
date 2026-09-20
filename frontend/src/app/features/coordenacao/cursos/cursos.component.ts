@@ -5,6 +5,7 @@ import { CursoService } from '../../../core/services/curso.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CursoRequest, CursoResponse } from '../../../core/models/dto';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
+import { normalizarTexto } from '../../../shared/utils/texto.util';
 
 interface FormularioCurso {
   id: number | null;
@@ -134,15 +135,8 @@ export class CursosComponent implements OnInit {
   }
 
   protected listaFiltrada(): CursoResponse[] {
-    const termo = this.normalizar(this.termoBusca.trim());
-    return this.cursos().filter((curso) => !termo || this.normalizar(curso.nome).includes(termo));
-  }
-
-  private normalizar(texto: string): string {
-    return texto
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .toLowerCase();
+    const termo = normalizarTexto(this.termoBusca.trim());
+    return this.cursos().filter((curso) => !termo || normalizarTexto(curso.nome).includes(termo));
   }
 
   abrirNovo(): void {
