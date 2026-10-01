@@ -1,290 +1,130 @@
-\# Contexto e Especificação do Projeto: Sistema de Gestão e Validação de Atividades Complementares com IA (TCC)
-
-
-
-
-
-\## Stack Tecnológica \& Infraestrutura
-
-
-
-\- \*\*Back-end:\*\* Java 21 com Spring Boot 3+ (Spring Data JPA, Spring Security, Maven, Lombok).
-
-
-
-\- \*\*Front-end:\*\* Angular com TypeScript e Tailwind CSS / Bootstrap.
-
-
-
-\- \*\*Banco de Dados:\*\* PostgreSQL (Mapeamento ORM via JPA/Hibernate com entidades fortemente tipadas. \*Sem colunas de JSON bruto\*).
-
-
-
-\- \*\*Storage de Arquivos \& Padrão S3 (RNF11):\*\* Amazon S3.
-
-&#x20; - \*Regra de Armazenamento:\* Os arquivos físicos (PDF, PNG, JPEG) ficam exclusivamente no bucket S3. O PostgreSQL armazena apenas o caminho relativo (`path`), o hash SHA-256 de integridade e os metadados.
-
-&#x20; - \*Estrutura de Prefixos (Pastas):\*
-
-&#x20;   - `a-processar/`: Upload temporário e pré-processamento antes do envio para o Textract.
-
-&#x20;   - `processados/`: Armazenamento definitivo pós-OCR. O path no PostgreSQL deve seguir o padrão `processados/{ano}/{aluno\_id}/{protocolo\_id}\_{hash\_sha256}.{ext}`.
-
-&#x20;   - `resultados/`: Armazenamento de relatórios consolidados gerados em PDF/CSV.
-
-&#x20; - \*Segurança \& Acesso (LGPD):\* Bucket com bloqueio público total ativado (`Block all public access = ON`) e criptografia padrão `SSE-S3`. A visualização de documentos no front-end (\*Split Screen\* e histórico) deve ser feita exclusivamente via \*\*Presigned URLs\*\* temporárias geradas pelo Spring Boot.
-
-
-
-\- \*\*Visão Computacional / OCR (RF04, RNF03, RNF04):\*\* Amazon Textract (`software.amazon.awssdk:textract` v2 em Java) via HTTPS REST/JSON.
-
-&#x20; - \*Metadados extraídos:\* Nome da Instituição Emissora, Data do Evento e Carga Horária Declarada (precisão >= 80%).
-
-
-
-\- \*\*Autenticação \& Segurança (RF01, RNF06):\*\* JWT + Spring Security com RBAC (`ROLE\_ALUNO` e `ROLE\_COORDENADOR`). Senhas criptografadas com \*\*BCrypt\*\* e conformidade com a LGPD.
-
-
-
-
-
-\---
-
-
-
-
-
-\## Regras de Negócio, Algoritmos e Arquitetura Central
-
-
-
-
-
-\### 1. Máquina de Estados dos Protocolos (RF06)
-
-
-
-Ciclo de vida dos certificados/protocolos no banco PostgreSQL e no Spring Boot:
-
-
-
-`ENVIADO` -> `PROCESSANDO\_OCR` -> `AGUARDANDO\_AUDITORIA` / `REVISAO\_NECESSARIA` -> `APROVADO` / `REJEITADO`
-
-
-
-
-
-\- \*\*Gatilhos para Fila de Exceções (`REVISAO\_NECESSARIA`):\*\*
-
-&#x20; 1. Baixa confiança nas respostas/queries do OCR.
-
-&#x20; 2. Ausência/não identificação da carga horária no documento.
-
-&#x20; 3. Divergência nos dados do aluno.
-
-&#x20; 4. Timeout de 10s ou indisponibilidade na API do Amazon Textract (RNF09 - Fallback).
-
-
-
-
-
-\### 2. Motor de Regras de Negócio (RF05, RF08, RF11, RNF07)
-
-
-
-A lógica deve ser isolada em classes de serviço dedicadas (`@Service`) aplicando o padrão \*\*Strategy\*\* (RNF07), separada dos controllers HTTP:
-
-
-
-1\. Identificar a categoria da atividade no regulamento.
-
-2\. Calcular o percentual de aproveitamento (`Carga Horária Lida \* % Aproveitamento`).
-
-3\. Verificar se o resultado ultrapassa o teto máximo permitido para a categoria.
-
-4\. Somar o valor ao histórico prévio do aluno e confrontar com a \*\*Carga Horária Total Curricular do Curso\*\* (paramétrica, ex: 200h).
-
-5\. Retornar a sugestão de "Horas a Aproveitar" e o status preliminar ("Sugerido Aprovado" ou "Atenção: Teto Excedido").
-
-
-
-
-
-\---
-
-
-
-
-
-\## Fluxos e Funcionalidades por Perfil
-
-
-
-
-
-\### 1. Visão / Perfil do Aluno (`ROLE\_ALUNO`)
-
-
-
-\- \*\*Autenticação (RF01):\*\* Login com seleção de perfil "Aluno", credenciais validadas via JWT.
-
-
-
-\- \*\*Submissão de Certificados (RF02, RF03, RNF08):\*\*
-
-&#x20; - Validação de upload: rejeição de arquivos > 5MB e formatos que não sejam `.pdf`, `.png` ou `.jpeg`.
-
-&#x20; - Tratamento prévio da imagem no Java (escala de cinza e remoção de ruídos).
-
-&#x20; - Upload para o Amazon S3 e criação do registro sob status `ENVIADO` -> `PROCESSANDO\_OCR`.
-
-
-
-\- \*\*Acompanhamento e Histórico (RF09, RF14):\*\*
-
-&#x20; - Lista cronológica dos certificados com status em tempo real e parecer descritivo em caso de indeferimento.
-
-&#x20; - Notificações de mudança de status.
-
-
-
-\- \*\*Dashboard Analítico (RF09):\*\*
-
-&#x20; - Barra de progresso visual de horas validadas frente à carga horária total exigida pelo curso.
-
-&#x20; - Gráficos de distribuição de horas por categoria/eixo.
-
-
-
-
-
-\### 2. Visão / Perfil da Coordenação (`ROLE\_COORDENADOR`)
-
-
-
-\- \*\*Autenticação (RF01):\*\* Login administrativo com privilégios de alto nível.
-
-
-
-\- \*\*Fila de Triagem e Exceções (RF10):\*\*
-
-&#x20; - Cards métricos superiores (Pendentes, Em Análise, Aprovados, Rejeitados).
-
-&#x20; - Tabela ordenada por data com separação de fluxo regular (`AGUARDANDO\_AUDITORIA`) e exceções (`REVISAO\_NECESSARIA`).
-
-
-
-\- \*\*Auditoria Assistida Lado a Lado / Human-in-the-Loop (RF07, RF08):\*\*
-
-&#x20; - \*Split Screen\*: Documento original do S3 (via Presigned URL) à esquerda + formulário com inferências da IA à direita.
-
-&#x20; - Recálculo dinâmico em tempo real caso a coordenação altere categoria ou carga horária.
-
-&#x20; - Ações de decisão: `Aprovar`, `Rejeitar` (com preenchimento obrigatório de justificativa) e `Cancelar`.
-
-
-
-\- \*\*Configuração de Regras (RF11):\*\*
-
-&#x20; - Definição da Carga Horária Total Curricular do Curso.
-
-&#x20; - CRUD de categorias (nome, teto de horas, % de aproveitamento e toggle `ativa = boolean` para Soft Delete).
-
-
-
-\- \*\*Dashboard e Relatórios Gerenciais (RF13):\*\*
-
-&#x20; - Métricas globais da turma (alunos aptos a colar grau vs. pendentes).
-
-&#x20; - Exportação de relatórios consolidados em formatos \*\*CSV e PDF\*\*.
-
-
-
-
-
-\---
-
-
-
-
-
-\## Trilha de Auditoria (RF12)
-
-
-
-\- \*\*Logs Inalteráveis:\*\* Gravação em tabela relacional a cada decisão de protocolo: `id\_log`, `id\_usuario`, `id\_protocolo`, `acao\_realizada`, `justificativa`, `ip\_origem` e `timestamp`.
-
-
-
-
-
-\---
-
-
-
-
-
-\## Restrições Técnicas \& Diretrizes de Implementação
-
-
-
-
-
-\### Back-end (Spring Boot 3 / Java 21)
-
-
-
-\- \*\*Estrutura em Camadas:\*\* Siga estritamente `controller` -> `service` -> `repository` -> `domain/entity`.
-
-
-
-\- \*\*Validação:\*\* Utilize `@Valid` e Bean Validation (`jakarta.validation.\*`) em todos os DTOs de entrada.
-
-
-
-\- \*\*DTOs vs. Entidades:\*\* Nunca exponha entidades JPA diretamente nos Controllers; utilize Java Records como DTOs.
-
-
-
-\- \*\*Tratamento de Exceções:\*\* Centralize o tratamento de erros em um `@RestControllerAdvice` retornando o padrão RFC 7807 (`ProblemDetail`).
-
-
-
-\- \*\*Idempotência \& S3:\*\* 
-
-&#x20; - Gerar o hash SHA-256 do arquivo antes do upload para verificar duplicações no banco de dados e evitar execuções redundantes no Textract.
-
-&#x20; - O serviço S3 deve implementar a geração de Presigned URLs com tempo de expiração curto para visualização segura no front-end.
-
-
-
-
-
-\### Front-end (Angular)
-
-
-
-\- \*\*Padrão de Componentes:\*\* Utilize standalone components e arquitetura baseada em Signals/RxJS.
-
-
-
-\- \*\*Contratos:\*\* Espelhe as interfaces TypeScript exatamente de acordo com os DTOs do Spring Boot.
-
-
-
-
-
-\### Protocolo de Trabalho
-
-
-
-1\. Não altere a assinatura de métodos ou contratos de API existentes sem confirmação prévia.
-
-
-
-2\. Ao criar novos endpoints ou regras de cálculo, inclua testes unitários correspondentes.
-
-
-
-3\. Mantenha o código limpo, sem comentários desnecessários ou código morto.
-
+# Sistema de Gestão e Validação de Atividades Complementares com IA (TCC)
+
+Plataforma web que automatiza a leitura, a triagem e a pré-validação de certificados de atividades complementares. O aluno envia o certificado, um pipeline de IA (Amazon Textract + Google Gemini) extrai os dados e a coordenação decide pela aprovação ou rejeição em uma tela de auditoria lado a lado (Human-in-the-Loop), apoiada por um motor de regras parametrizável.
+
+Este arquivo descreve **o sistema como ele está implementado**. Em caso de divergência com documentos antigos (monografia, projeto de software da Fábrica I), vale o que está aqui e no código.
+
+---
+
+## Stack e infraestrutura
+
+- **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12).
+- **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS e Tailwind CSS.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V4). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
+- **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
+- **Produção:** ainda não publicada. Não há Dockerfile nem Nginx no repositório.
+
+### Armazenamento (Amazon S3, RNF11)
+- Arquivos físicos ficam **somente** no S3. O PostgreSQL guarda o `path` do objeto, o `hash_sha256` e os metadados.
+- Prefixos:
+  - `a-processar/`: arquivo recém-enviado, antes da decisão da coordenação;
+  - `processados/{ano}/{aluno_id}/{protocolo_id}_{hash}.{ext}`: destino após aprovar ou rejeitar (`moverParaProcessados`);
+  - `resultados/`: reservado para relatórios gerados (`uploadResultado` já existe).
+- Bucket privado (Block Public Access) com SSE-S3. O front-end acessa arquivos **apenas** por Presigned URL (expiração padrão de 300 s).
+- O hash SHA-256 é calculado antes do upload; `uk_documento_hash_sha256` impede reenvio do mesmo arquivo (HTTP 409).
+
+### Pipeline de extração (RF03, RF04, RNF09)
+Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoService.submeter`):
+1. `ImagemPreProcessamentoService`: escala de cinza + box blur 3x3, **apenas para PNG/JPEG**.
+2. Upload do original para `a-processar/`.
+3. `TextractService.analisarDocumento` (**Façade**): se for PDF, `PdfConversaoService` renderiza **só a 1ª página** em PNG a 200 DPI (o Textract síncrono não aceita PDF multipágina). Em seguida chama `DetectDocumentText` e junta os blocos `LINE` em texto bruto.
+4. `GeminiExtractionService.extrairCampos` (**Adapter**): envia o texto ao Gemini (`generateContent`, resposta JSON validada por `RESPONSE_SCHEMA`) e converte para o record `TextractExtractionResult`.
+5. Campos extraídos: **nome do aluno, data do evento e carga horária**, cada um com seu grau de confiança, mais a confiança geral. **Não** se extrai mais o nome da instituição emissora (coluna removida na V4).
+6. `avaliarGatilhos`, nesta ordem:
+   - confiança geral < `TEXTRACT_MIN_CONFIDENCE` (80) → `BAIXA_CONFIANCA_OCR`;
+   - carga horária nula → `CARGA_HORARIA_NAO_IDENTIFICADA`;
+   - similaridade de nome (tokens, sem acentos e conectivos) < 0,5 → `DIVERGENCIA_DADOS_ALUNO`.
+7. Falha do Textract (`SdkException`/timeout de 10 s), erro ou resposta inválida do Gemini, ou chave do Gemini ausente → `TextractExtractionResult.indisponivel()` → `TEXTRACT_INDISPONIVEL`. A aplicação **nunca** deve falhar o envio por indisponibilidade da IA.
+8. Categoria de `HORAS_FIXAS` cujo único problema foi carga ausente: assume `horasFixasPorComprovante` e não vai para revisão.
+
+### Autenticação e segurança (RF01, RNF06)
+- JWT + Spring Security, RBAC com `ROLE_ALUNO` e `ROLE_COORDENADOR`. Rotas: `/api/aluno/**` só aluno, `/api/coordenacao/**` só coordenador.
+- Senhas com BCrypt.
+- Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
+- `CorrigirSenhaSeedRunner` só roda com o perfil `fix-password` (utilitário de desenvolvimento).
+- Não deixar valor padrão de segredo em `application.yml` para produção (o `JWT_SECRET` atual tem default só para desenvolvimento).
+
+---
+
+## Regras de negócio
+
+### Máquina de estados do protocolo (RF06)
+`ENVIADO → PROCESSANDO_OCR → AGUARDANDO_AUDITORIA | REVISAO_NECESSARIA → APROVADO | REJEITADO`
+
+- Implementada com o enum `StatusProtocolo` e validação na camada de serviço (não há classes do padrão State).
+- Como o pipeline é síncrono, o protocolo é gravado **direto** em `AGUARDANDO_AUDITORIA` ou `REVISAO_NECESSARIA`.
+- Protocolo `APROVADO` ou `REJEITADO` não aceita nova decisão (HTTP 422).
+- Motivos de revisão (`MotivoRevisao`): `BAIXA_CONFIANCA_OCR`, `CARGA_HORARIA_NAO_IDENTIFICADA`, `DIVERGENCIA_DADOS_ALUNO`, `TEXTRACT_INDISPONIVEL`.
+
+### Motor de regras (RF05, RF08, RF11, RNF07)
+- `RegraCalculoService` depende **apenas** da interface `RegraAproveitamentoStrategy` (padrão **Strategy**). A implementação atual é `RegraPadraoAproveitamentoStrategy`, que trata os dois modos de cálculo.
+- A **categoria é escolhida pelo aluno** no envio e pode ser reclassificada pela coordenação.
+- Cascata de cálculo:
+  1. **piso**: carga lida nula ou abaixo de `horasMinimasComprovante` → 0 h, status `ABAIXO_DO_MINIMO_EXIGIDO`;
+  2. **máximo por comprovante**: carga elegível limitada a `horasMaximasComprovante`;
+  3. **cálculo**: `PERCENTUAL` (carga elegível × `percentualAproveitamento` / 100) ou `HORAS_FIXAS` (`horasFixasPorComprovante`);
+  4. **teto da categoria**: limitado ao saldo `tetoHoras − horas já aprovadas na categoria`;
+  5. **carga curricular**: limitado ao saldo da `cargaHorariaComplementarExigida` do curso.
+- **Frações de hora são sempre truncadas para baixo** (política institucional).
+- Status preliminar (`StatusPreliminarSugestao`): `SUGERIDO_APROVADO`, `ABAIXO_DO_MINIMO_EXIGIDO`, `TETO_CATEGORIA_EXCEDIDO`, `CARGA_CURRICULAR_ATINGIDA`.
+- O motor **não roda no envio**. Ele roda:
+  - em `POST /api/coordenacao/protocolos/{id}/simular-recalculo`, acionado pelo botão "Simular recálculo" na auditoria. Editar categoria ou carga descarta a prévia anterior;
+  - em `decidir()` com `APROVAR`, para gravar as horas definitivas.
+- Tabela oficial de categorias da FATESG carregada pela migração V3 (23 categorias, eixos ENSINO/PESQUISA/EXTENSAO). Categorias têm soft delete (`ativa`). Restrição `CHECK`: `PERCENTUAL` exige percentual e `HORAS_FIXAS` exige horas fixas.
+
+### Decisão e auditoria (RF07, RF12)
+- Ações (`AcaoAuditoria`): `APROVAR`, `REJEITAR` (justificativa obrigatória, senão 422) e `CANCELAR` (não altera status nem move arquivo, mas **registra log**).
+- `APROVAR`/`REJEITAR`: atualiza o protocolo, define o avaliador, move o arquivo para `processados/` e registra o log.
+- `log_auditoria` é append-only: `usuario_id`, `protocolo_id`, `acao_realizada`, `justificativa`, `ip_origem` (considera `X-Forwarded-For`) e `timestamp`.
+
+---
+
+## Funcionalidades por perfil
+
+### Aluno (`/aluno`)
+- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso) e distribuição por categoria.
+- `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
+- `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
+
+### Coordenação (`/coordenacao`)
+- `dashboard`: totais por status e alunos aptos × pendentes.
+- `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
+- `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo e Aprovar/Rejeitar/Cancelar.
+- `categorias`: CRUD com busca, filtros, modal e ativar/desativar.
+- `cursos`: carga horária complementar exigida.
+
+### Ainda não implementado
+- **RF13 – Exportação CSV/PDF.** Previsto: relatório da turma e extrato individual do aluno, gerados no back-end. CSV com separador `;` e UTF-8 com BOM. PDF com OpenPDF ou openhtmltopdf (não usar iText 7, por causa da licença AGPL). Opcionalmente salvar em `resultados/`.
+- **RF14 – Notificações.** Decisão: **somente na plataforma, sem e-mail.** Previsto: tabela `notificacao` (nova migração), geração em `decidir()` (aprovado/rejeitado, com justificativa) e quando o envio cair em `REVISAO_NECESSARIA`, endpoints de listar/contar não lidas/marcar como lida, e sino com contador na `nav-bar` usando polling (não usar WebSocket/SSE).
+- **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
+
+---
+
+## Diretrizes de implementação
+
+### Back-end
+- Camadas estritas: `controller → service → repository → domain/entity`.
+- DTOs como Java Records. Nunca expor entidades JPA nos controllers.
+- `@Valid` e Bean Validation (`jakarta.validation.*`) em todos os DTOs de entrada.
+- Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404) e `DuplicidadeDocumentoException` (409).
+- Lógica de cálculo só na Strategy e no `RegraCalculoService`. Integração com IA só via `TextractService`/`GeminiExtractionService`.
+- Mudança de esquema = **nova** migração Flyway (`V5__...`). Nunca editar migrações já aplicadas.
+
+### Front-end
+- Standalone components, Signals/RxJS e Tailwind.
+- Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
+- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts).
+
+### Testes
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual: 95 testes, todos passando.
+- Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
+- Fixtures de certificados reais em `src/test/resources/fixtures`.
+- Front-end: Jasmine/Karma.
+- Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
+
+### Protocolo de trabalho
+1. Não alterar assinaturas de métodos ou contratos de API existentes sem confirmação prévia.
+2. Ao criar novos endpoints ou regras de cálculo, incluir os testes correspondentes.
+3. Manter o código limpo, sem comentários desnecessários ou código morto.
+4. Ao concluir uma funcionalidade, atualizar a seção "Ainda não implementado" deste arquivo.
