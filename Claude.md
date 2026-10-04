@@ -114,7 +114,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `cursos`: carga horária complementar exigida.
 
 ### Ainda não implementado
-- **RF13 – Exportação CSV/PDF.** Previsto: relatório da turma e extrato individual do aluno, gerados no back-end. CSV com separador `;` e UTF-8 com BOM. PDF com OpenPDF ou openhtmltopdf (não usar iText 7, por causa da licença AGPL). Opcionalmente salvar em `resultados/`.
+- **RF13 – Extrato individual do aluno.** Decisão: **sem relatório de turma** (não há vínculo de turma no modelo). Previsto: extrato individual em **PDF** gerado no back-end (dados do aluno, carga exigida × aprovada × saldo, horas por categoria e eixo, lista de certificados com status, horas, avaliador e justificativa, data de emissão), disponível para a coordenação e, opcionalmente, para o próprio aluno. **CSV opcional** com a mesma lista de certificados (separador `;`, UTF-8 com BOM). PDF com OpenPDF ou openhtmltopdf (não usar iText 7, por causa da licença AGPL). Opcionalmente salvar em `resultados/`.
 - **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
 
 ---
