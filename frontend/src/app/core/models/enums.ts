@@ -38,6 +38,12 @@ export enum EixoAcademico {
   EXTENSAO = 'EXTENSAO',
 }
 
+export enum TipoNotificacao {
+  REVISAO_NECESSARIA = 'REVISAO_NECESSARIA',
+  APROVADO = 'APROVADO',
+  REJEITADO = 'REJEITADO',
+}
+
 export enum ModoCalculoCategoria {
   PERCENTUAL = 'PERCENTUAL',
   HORAS_FIXAS = 'HORAS_FIXAS',

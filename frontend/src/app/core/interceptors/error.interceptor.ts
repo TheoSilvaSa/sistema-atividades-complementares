@@ -1,4 +1,4 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
@@ -6,6 +6,9 @@ import { catchError, throwError } from 'rxjs';
 import { ProblemDetail } from '../models/problem-detail';
 import { AuthService } from '../services/auth.service';
 import { NotificationService } from '../services/notification.service';
+
+/** Requisições em segundo plano (ex.: polling) não exibem toast de erro; a sessão expirada continua sendo tratada. */
+export const SILENCIAR_TOAST_ERRO = new HttpContextToken<boolean>(() => false);
 
 export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const notification = inject(NotificationService);
@@ -22,11 +25,13 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
         authService.logout();
         notification.erro('Sua sessão expirou. Faça login novamente.');
         router.navigate([eraPortalCoordenacao ? '/coordenacao/login' : '/login']);
-      } else if (problem?.errors && Object.keys(problem.errors).length > 0) {
-        const detalhes = Object.values(problem.errors).join(' ');
-        notification.erro(`${mensagemBase} ${detalhes}`.trim());
-      } else {
-        notification.erro(mensagemBase);
+      } else if (!req.context.get(SILENCIAR_TOAST_ERRO)) {
+        if (problem?.errors && Object.keys(problem.errors).length > 0) {
+          const detalhes = Object.values(problem.errors).join(' ');
+          notification.erro(`${mensagemBase} ${detalhes}`.trim());
+        } else {
+          notification.erro(mensagemBase);
+        }
       }
 
       return throwError(() => error);

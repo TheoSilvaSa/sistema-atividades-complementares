@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { CertificadoService } from '../../../core/services/certificado.service';
+import { NotificacoesAlunoService } from '../../../core/services/notificacoes-aluno.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse } from '../../../core/models/dto';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
@@ -75,6 +76,7 @@ export class UploadCertificadoComponent implements OnInit {
 
   private readonly certificadoService = inject(CertificadoService);
   private readonly notification = inject(NotificationService);
+  private readonly notificacoesAluno = inject(NotificacoesAlunoService);
   private readonly router = inject(Router);
 
   ngOnInit(): void {
@@ -119,6 +121,7 @@ export class UploadCertificadoComponent implements OnInit {
           this.progresso.set(Math.round((100 * event.loaded) / event.total));
         } else if (event.type === HttpEventType.Response) {
           this.enviando.set(false);
+          this.notificacoesAluno.sincronizarContagem();
           this.notification.sucesso('Certificado enviado com sucesso! Acompanhe o status no histórico.');
           this.router.navigate(['/aluno/historico']);
         }
