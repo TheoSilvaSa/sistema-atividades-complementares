@@ -35,11 +35,13 @@ import br.edu.tcc.atividades.domain.enums.EixoAcademico;
 import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
+import br.edu.tcc.atividades.domain.enums.TipoNotificacao;
 import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
 import br.edu.tcc.atividades.repository.CursoRepository;
 import br.edu.tcc.atividades.repository.DocumentoRepository;
 import br.edu.tcc.atividades.repository.LogAuditoriaRepository;
+import br.edu.tcc.atividades.repository.NotificacaoRepository;
 import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
@@ -74,6 +76,9 @@ class CoordenacaoProtocoloIntegrationTest {
 
     @Autowired
     private LogAuditoriaRepository logAuditoriaRepository;
+
+    @Autowired
+    private NotificacaoRepository notificacaoRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -244,5 +249,70 @@ class CoordenacaoProtocoloIntegrationTest {
             .andExpect(jsonPath("$.status").value("AGUARDANDO_AUDITORIA"));
 
         verify(s3Service, org.mockito.Mockito.never()).moverParaProcessados(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void decisao_aprovar_deveNotificarAlunoComHorasAproveitadas() throws Exception {
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, null);
+
+        mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk());
+
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).singleElement().satisfies(notificacao -> {
+            assertThat(notificacao.getTipo()).isEqualTo(TipoNotificacao.APROVADO);
+            assertThat(notificacao.getTitulo()).isEqualTo("Certificado aprovado");
+            assertThat(notificacao.getUsuario().getId()).isEqualTo(protocolo.getAluno().getId());
+            assertThat(notificacao.getMensagem())
+                .isEqualTo("Seu certificado da categoria Monitoria foi aprovado com 20 h aproveitadas.");
+        });
+    }
+
+    @Test
+    void decisao_aprovarComZeroHoras_deveNotificarComoRegistroUsandoStatusDoMotor() throws Exception {
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, 1, null);
+
+        mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk());
+
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).singleElement().satisfies(notificacao -> {
+            assertThat(notificacao.getTitulo()).isEqualTo("Certificado registrado");
+            assertThat(notificacao.getMensagem()).isEqualTo("Seu certificado da categoria Monitoria foi registrado, "
+                + "mas a carga horária aproveitável ficou abaixo de 1 hora e frações de hora não são computadas.");
+        });
+    }
+
+    @Test
+    void decisao_rejeitar_deveNotificarAlunoComJustificativa() throws Exception {
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.REJEITAR, null, null, "Documento ilegível");
+
+        mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk());
+
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).singleElement().satisfies(notificacao -> {
+            assertThat(notificacao.getTipo()).isEqualTo(TipoNotificacao.REJEITADO);
+            assertThat(notificacao.getMensagem()).endsWith("Justificativa: Documento ilegível");
+        });
+    }
+
+    @Test
+    void decisao_cancelar_naoDeveNotificarAluno() throws Exception {
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.CANCELAR, null, null, null);
+
+        mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk());
+
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).isEmpty();
     }
 }

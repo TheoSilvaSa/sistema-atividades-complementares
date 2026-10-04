@@ -1,5 +1,6 @@
 package br.edu.tcc.atividades.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,13 +28,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Curso;
+import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.EixoAcademico;
 import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.Role;
+import br.edu.tcc.atividades.domain.enums.TipoNotificacao;
 import br.edu.tcc.atividades.dto.request.UploadCertificadoRequest;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
 import br.edu.tcc.atividades.repository.CursoRepository;
+import br.edu.tcc.atividades.repository.NotificacaoRepository;
+import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
 import br.edu.tcc.atividades.service.S3Service;
@@ -73,7 +78,14 @@ class CertificadoIntegrationTest {
     @MockitoBean
     private TextractService textractService;
 
+    @Autowired
+    private ProtocoloRepository protocoloRepository;
+
+    @Autowired
+    private NotificacaoRepository notificacaoRepository;
+
     private CategoriaAtividade categoria;
+    private Usuario aluno;
     private String tokenAluno;
 
     @BeforeEach
@@ -92,7 +104,7 @@ class CertificadoIntegrationTest {
             .ativa(true)
             .build());
 
-        Usuario aluno = usuarioRepository.save(Usuario.builder()
+        aluno = usuarioRepository.save(Usuario.builder()
             .nome("Aluno Certificado")
             .email("aluno.cert@teste.com")
             .senhaHash(passwordEncoder.encode("senha123"))
@@ -133,6 +145,40 @@ class CertificadoIntegrationTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("REVISAO_NECESSARIA"))
             .andExpect(jsonPath("$.motivoRevisao").value("TEXTRACT_INDISPONIVEL"));
+    }
+
+    @Test
+    void upload_emRevisaoNecessaria_deveNotificarAluno() throws Exception {
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(TextractExtractionResult.indisponivel());
+
+        mockMvc.perform(multipart("/api/aluno/certificados")
+                .file(arquivoTeste())
+                .file(dadosTeste(categoria.getId()))
+                .header("Authorization", "Bearer " + tokenAluno))
+            .andExpect(status().isCreated());
+
+        Protocolo protocolo = protocoloRepository.findByAlunoIdOrderByDataEnvioDesc(aluno.getId()).get(0);
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).singleElement().satisfies(notificacao -> {
+            assertThat(notificacao.getTipo()).isEqualTo(TipoNotificacao.REVISAO_NECESSARIA);
+            assertThat(notificacao.getUsuario().getId()).isEqualTo(aluno.getId());
+            assertThat(notificacao.isLida()).isFalse();
+        });
+    }
+
+    @Test
+    void upload_aguardandoAuditoria_naoDeveNotificarAluno() throws Exception {
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(
+            new TextractExtractionResult("Aluno Teste", new BigDecimal("95.00"), 40, new BigDecimal("95.00"),
+                LocalDate.now(), new BigDecimal("95.00"), new BigDecimal("95.00"), null));
+
+        mockMvc.perform(multipart("/api/aluno/certificados")
+                .file(arquivoTeste())
+                .file(dadosTeste(categoria.getId()))
+                .header("Authorization", "Bearer " + tokenAluno))
+            .andExpect(status().isCreated());
+
+        Protocolo protocolo = protocoloRepository.findByAlunoIdOrderByDataEnvioDesc(aluno.getId()).get(0);
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).isEmpty();
     }
 
     @Test

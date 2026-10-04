@@ -10,7 +10,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS e Tailwind CSS.
-- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V4). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V5). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **Produção:** ainda não publicada. Não há Dockerfile nem Nginx no repositório.
@@ -77,6 +77,16 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Ações (`AcaoAuditoria`): `APROVAR`, `REJEITAR` (justificativa obrigatória, senão 422) e `CANCELAR` (não altera status nem move arquivo, mas **registra log**).
 - `APROVAR`/`REJEITAR`: atualiza o protocolo, define o avaliador, move o arquivo para `processados/` e registra o log.
 - `log_auditoria` é append-only: `usuario_id`, `protocolo_id`, `acao_realizada`, `justificativa`, `ip_origem` (considera `X-Forwarded-For`) e `timestamp`.
+- **Melhoria futura conhecida:** em `decidir()`, o arquivo é movido no S3 (`moverParaProcessados`) antes do commit da transação. Se algo falhar depois disso (log de auditoria, notificação), o banco volta atrás, mas o objeto já está em `processados/`. A correção prevista é mover o arquivo só após o commit (`TransactionSynchronization.afterCommit`).
+
+### Notificações (RF14)
+- **Somente na plataforma, sem e-mail.** Tabela `notificacao` (V5), uma por `(protocolo_id, tipo)`. Destinatário: o aluno dono do protocolo.
+- Geradas por `NotificacaoService` com `Propagation.MANDATORY`, na mesma transação da mudança de status:
+  - `submeter()` com status `REVISAO_NECESSARIA` → `REVISAO_NECESSARIA` (mensagem genérica; em `DIVERGENCIA_DADOS_ALUNO`, avisa que o nome não confere com o cadastro);
+  - `decidir()` com `APROVAR` → `APROVADO`, título "Certificado aprovado", com as horas aproveitadas. Com 0 h, o título passa a ser "Certificado registrado" e o texto vem do `StatusPreliminarSugestao` calculado pelo motor (`CARGA_CURRICULAR_ATINGIDA`, `TETO_CATEGORIA_EXCEDIDO`, `ABAIXO_DO_MINIMO_EXIGIDO`, ou `SUGERIDO_APROVADO` quando a carga aproveitável truncada ficou abaixo de 1 h);
+  - `decidir()` com `REJEITAR` → `REJEITADO` com a justificativa. `CANCELAR` não notifica.
+- Título e mensagem são gravados prontos no momento do evento; depois disso só muda a leitura (`lida`, `data_leitura`).
+- Endpoints (`/api/aluno/notificacoes`, só `ROLE_ALUNO`, sempre filtrados pelo usuário do token): `GET ?limite=` (1 a 50, padrão 10), `GET /nao-lidas/contagem`, `PATCH /{id}/lida` (204; notificação de outro aluno → 404) e `PATCH /lidas`.
 
 ---
 
@@ -86,6 +96,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso) e distribuição por categoria.
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
+- Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
 
 ### Coordenação (`/coordenacao`)
 - `dashboard`: totais por status e alunos aptos × pendentes.
@@ -96,7 +107,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 
 ### Ainda não implementado
 - **RF13 – Exportação CSV/PDF.** Previsto: relatório da turma e extrato individual do aluno, gerados no back-end. CSV com separador `;` e UTF-8 com BOM. PDF com OpenPDF ou openhtmltopdf (não usar iText 7, por causa da licença AGPL). Opcionalmente salvar em `resultados/`.
-- **RF14 – Notificações.** Decisão: **somente na plataforma, sem e-mail.** Previsto: tabela `notificacao` (nova migração), geração em `decidir()` (aprovado/rejeitado, com justificativa) e quando o envio cair em `REVISAO_NECESSARIA`, endpoints de listar/contar não lidas/marcar como lida, e sino com contador na `nav-bar` usando polling (não usar WebSocket/SSE).
+- **401 para requisições não autenticadas.** Sem `AuthenticationEntryPoint` configurado no `SecurityConfig`, requisições sem token ou com token expirado não recebem 401 (vêm como outro 4xx). Como o `errorInterceptor` só encerra a sessão e redireciona ao login em 401, um token expirado pode deixar o aluno ou o coordenador numa tela com erros em vez de levá-lo ao login. Será tratado em branch separada.
 - **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
 
 ---
@@ -109,18 +120,18 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `@Valid` e Bean Validation (`jakarta.validation.*`) em todos os DTOs de entrada.
 - Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404) e `DuplicidadeDocumentoException` (409).
 - Lógica de cálculo só na Strategy e no `RegraCalculoService`. Integração com IA só via `TextractService`/`GeminiExtractionService`.
-- Mudança de esquema = **nova** migração Flyway (`V5__...`). Nunca editar migrações já aplicadas.
+- Mudança de esquema = **nova** migração Flyway (`V6__...`). Nunca editar migrações já aplicadas.
 
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
-- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts).
+- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual: 95 testes, todos passando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 130 testes, todos passando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 25 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

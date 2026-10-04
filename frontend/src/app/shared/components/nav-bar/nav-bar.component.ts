@@ -29,6 +29,7 @@ export interface NavLink {
         </div>
       </div>
       <div class="flex items-center gap-4">
+        <ng-content />
         <span class="text-sm text-slate-500">{{ authService.usuarioAtual()?.email }}</span>
         <button type="button" class="text-sm font-medium text-red-600 hover:text-red-700" (click)="sair()">Sair</button>
       </div>

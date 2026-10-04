@@ -1,4 +1,13 @@
-import { AcaoAuditoria, EixoAcademico, ModoCalculoCategoria, MotivoRevisao, Role, StatusPreliminarSugestao, StatusProtocolo } from './enums';
+import {
+  AcaoAuditoria,
+  EixoAcademico,
+  ModoCalculoCategoria,
+  MotivoRevisao,
+  Role,
+  StatusPreliminarSugestao,
+  StatusProtocolo,
+  TipoNotificacao,
+} from './enums';
 
 // Requests
 
@@ -157,4 +166,22 @@ export interface SplitScreenResponse {
 
 export interface DocumentoResponse {
   presignedUrl: string;
+}
+
+export interface NotificacaoResponse {
+  id: number;
+  protocoloId: number;
+  tipo: TipoNotificacao;
+  titulo: string;
+  mensagem: string;
+  lida: boolean;
+  dataCriacao: string;
+}
+
+export interface ContagemNotificacoesResponse {
+  naoLidas: number;
+}
+
+export interface MarcacaoNotificacoesResponse {
+  atualizadas: number;
 }

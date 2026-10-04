@@ -14,6 +14,7 @@ import br.edu.tcc.atividades.domain.entity.Documento;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoAuditoria;
+import br.edu.tcc.atividades.domain.enums.StatusPreliminarSugestao;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
 import br.edu.tcc.atividades.dto.request.SimulacaoRecalculoRequest;
@@ -41,6 +42,7 @@ public class ProtocoloTriagemService {
     private final S3Service s3Service;
     private final RegraCalculoService regraCalculoService;
     private final AuditoriaService auditoriaService;
+    private final NotificacaoService notificacaoService;
 
     @Transactional(readOnly = true)
     public Page<TriagemItemResponse> listarTriagem(List<StatusProtocolo> status, Long categoriaId, String termoBusca,
@@ -126,11 +128,13 @@ public class ProtocoloTriagemService {
             protocolo.setCargaHorariaDeclarada(cargaFinal);
         }
 
+        StatusPreliminarSugestao statusPreliminar = null;
         if (acao == AcaoAuditoria.APROVAR) {
             SugestaoAproveitamentoResponse sugestao = regraCalculoService.calcular(
                 protocolo.getAluno().getId(), categoriaFinalId, cargaFinal);
             protocolo.setCargaHorariaAproveitada(sugestao.horasAproveitaveisSugeridas());
             protocolo.setStatus(StatusProtocolo.APROVADO);
+            statusPreliminar = sugestao.statusPreliminar();
         } else {
             protocolo.setCargaHorariaAproveitada(BigDecimal.ZERO);
             protocolo.setStatus(StatusProtocolo.REJEITADO);
@@ -149,6 +153,12 @@ public class ProtocoloTriagemService {
         protocoloRepository.save(protocolo);
 
         auditoriaService.registrar(coordenador, protocolo, acao, request.justificativa(), httpRequest);
+
+        if (acao == AcaoAuditoria.APROVAR) {
+            notificacaoService.notificarAprovacao(protocolo, statusPreliminar);
+        } else {
+            notificacaoService.notificarRejeicao(protocolo);
+        }
 
         return ProtocoloMapper.toResponse(protocolo);
     }

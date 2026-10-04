@@ -46,6 +46,7 @@ public class CertificadoService {
     private final S3Service s3Service;
     private final ImagemPreProcessamentoService imagemPreProcessamentoService;
     private final TextractService textractService;
+    private final NotificacaoService notificacaoService;
 
     @Transactional
     public ProtocoloResponse submeter(String emailAluno, Long categoriaId, MultipartFile arquivo) {
@@ -100,6 +101,10 @@ public class CertificadoService {
             .confiancaCargaHoraria(resultadoOcr.confiancaCargaHoraria())
             .confiancaOcr(resultadoOcr.confiancaOcr())
             .build());
+
+        if (status == StatusProtocolo.REVISAO_NECESSARIA) {
+            notificacaoService.notificarRevisaoNecessaria(protocolo);
+        }
 
         return ProtocoloMapper.toResponse(protocolo);
     }

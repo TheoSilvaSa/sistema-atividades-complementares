@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -41,6 +42,7 @@ class CertificadoServiceTest {
     private S3Service s3Service;
     private ImagemPreProcessamentoService imagemPreProcessamentoService;
     private TextractService textractService;
+    private NotificacaoService notificacaoService;
     private CertificadoService certificadoService;
 
     @BeforeEach
@@ -52,10 +54,49 @@ class CertificadoServiceTest {
         s3Service = mock(S3Service.class);
         imagemPreProcessamentoService = mock(ImagemPreProcessamentoService.class);
         textractService = mock(TextractService.class);
+        notificacaoService = mock(NotificacaoService.class);
 
         certificadoService = new CertificadoService(
             usuarioRepository, categoriaAtividadeRepository, protocoloRepository,
-            documentoRepository, s3Service, imagemPreProcessamentoService, textractService);
+            documentoRepository, s3Service, imagemPreProcessamentoService, textractService, notificacaoService);
+    }
+
+    @Test
+    void submeter_deveNotificarAlunoQuandoProtocoloCaiEmRevisaoNecessaria() {
+        CategoriaAtividade categoria = categoriaHorasFixas(5L, "Trabalho voluntário e doação de sangue", new BigDecimal("5.00"));
+        prepararSubmissaoBasica(categoria);
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(TextractExtractionResult.indisponivel());
+
+        certificadoService.submeter("aluno@teste.com", 5L, arquivoTeste());
+
+        Protocolo protocoloSalvo = capturarProtocoloSalvo();
+        verify(notificacaoService).notificarRevisaoNecessaria(protocoloSalvo);
+    }
+
+    @Test
+    void submeter_naoDeveNotificarAlunoQuandoProtocoloVaiDiretoParaAuditoria() {
+        CategoriaAtividade categoria = categoriaHorasFixas(5L, "Trabalho voluntário e doação de sangue", new BigDecimal("5.00"));
+        prepararSubmissaoBasica(categoria);
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(new TextractExtractionResult(
+            "Aluno Teste", new BigDecimal("95.00"), 5, new BigDecimal("95.00"),
+            null, null, new BigDecimal("95.00"), null));
+
+        certificadoService.submeter("aluno@teste.com", 5L, arquivoTeste());
+
+        verifyNoInteractions(notificacaoService);
+    }
+
+    @Test
+    void submeter_naoDeveNotificarAlunoQuandoCargaTabeladaResolveAusenciaDeCargaHoraria() {
+        CategoriaAtividade categoria = categoriaHorasFixas(5L, "Trabalho voluntário e doação de sangue", new BigDecimal("5.00"));
+        prepararSubmissaoBasica(categoria);
+        when(textractService.analisarDocumento(any(), any(), any())).thenReturn(new TextractExtractionResult(
+            "Aluno Teste", new BigDecimal("95.00"), null, null,
+            null, null, new BigDecimal("90.00"), MotivoRevisao.CARGA_HORARIA_NAO_IDENTIFICADA));
+
+        certificadoService.submeter("aluno@teste.com", 5L, arquivoTeste());
+
+        verifyNoInteractions(notificacaoService);
     }
 
     @Test

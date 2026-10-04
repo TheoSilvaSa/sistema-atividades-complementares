@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,17 +19,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
+import br.edu.tcc.atividades.domain.entity.Documento;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoAuditoria;
+import br.edu.tcc.atividades.domain.enums.StatusPreliminarSugestao;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
+import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
 import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
@@ -44,21 +49,94 @@ class ProtocoloTriagemServiceTest {
     private ProtocoloRepository protocoloRepository;
     private AuditoriaService auditoriaService;
     private UsuarioRepository usuarioRepository;
+    private DocumentoRepository documentoRepository;
+    private RegraCalculoService regraCalculoService;
+    private NotificacaoService notificacaoService;
     private ProtocoloTriagemService protocoloTriagemService;
 
     @BeforeEach
     void setUp() {
         protocoloRepository = mock(ProtocoloRepository.class);
-        DocumentoRepository documentoRepository = mock(DocumentoRepository.class);
+        documentoRepository = mock(DocumentoRepository.class);
         usuarioRepository = mock(UsuarioRepository.class);
         CategoriaAtividadeRepository categoriaAtividadeRepository = mock(CategoriaAtividadeRepository.class);
         S3Service s3Service = mock(S3Service.class);
-        RegraCalculoService regraCalculoService = mock(RegraCalculoService.class);
+        regraCalculoService = mock(RegraCalculoService.class);
         auditoriaService = mock(AuditoriaService.class);
+        notificacaoService = mock(NotificacaoService.class);
 
         protocoloTriagemService = new ProtocoloTriagemService(
             protocoloRepository, documentoRepository, usuarioRepository,
-            categoriaAtividadeRepository, s3Service, regraCalculoService, auditoriaService);
+            categoriaAtividadeRepository, s3Service, regraCalculoService, auditoriaService, notificacaoService);
+    }
+
+    @Test
+    void decidir_aprovar_deveNotificarAlunoComStatusPreliminarDoMotor() {
+        Protocolo protocolo = prepararDecisao();
+        when(regraCalculoService.calcular(any(), any(), any())).thenReturn(new SugestaoAproveitamentoResponse(
+            BigDecimal.ZERO, StatusPreliminarSugestao.TETO_CATEGORIA_EXCEDIDO, BigDecimal.ZERO, BigDecimal.TEN));
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, null), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        verify(notificacaoService).notificarAprovacao(protocolo, StatusPreliminarSugestao.TETO_CATEGORIA_EXCEDIDO);
+        verify(notificacaoService, never()).notificarRejeicao(any());
+    }
+
+    @Test
+    void decidir_rejeitar_deveNotificarAlunoComJustificativaGravadaNoProtocolo() {
+        Protocolo protocolo = prepararDecisao();
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.REJEITAR, null, null, "Documento ilegível"),
+            "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        ArgumentCaptor<Protocolo> captor = ArgumentCaptor.forClass(Protocolo.class);
+        verify(notificacaoService).notificarRejeicao(captor.capture());
+        assertThat(captor.getValue()).isSameAs(protocolo);
+        assertThat(captor.getValue().getJustificativaDecisao()).isEqualTo("Documento ilegível");
+        verify(notificacaoService, never()).notificarAprovacao(any(), any());
+    }
+
+    @Test
+    void decidir_cancelar_naoDeveNotificarAluno() {
+        prepararDecisao();
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.CANCELAR, null, null, null), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        verifyNoInteractions(notificacaoService);
+    }
+
+    @Test
+    void decidir_rejeitarSemJustificativa_naoDeveNotificarAluno() {
+        prepararDecisao();
+
+        assertThatThrownBy(() -> protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.REJEITAR, null, null, "  "), "coordenador@teste.com", mock(HttpServletRequest.class)))
+            .isInstanceOf(RegraNegocioException.class);
+
+        verifyNoInteractions(notificacaoService);
+    }
+
+    private Protocolo prepararDecisao() {
+        Usuario aluno = Usuario.builder().id(2L).nome("Ana Souza").build();
+        Usuario coordenador = Usuario.builder().id(3L).nome("Coordenador").email("coordenador@teste.com").build();
+        CategoriaAtividade categoria = CategoriaAtividade.builder().id(4L).nome("Monitoria").build();
+        Protocolo protocolo = Protocolo.builder()
+            .id(PROTOCOLO_ID)
+            .aluno(aluno)
+            .categoria(categoria)
+            .status(StatusProtocolo.AGUARDANDO_AUDITORIA)
+            .cargaHorariaDeclarada(40)
+            .build();
+        Documento documento = Documento.builder().protocolo(protocolo).path("a-processar/simulado.pdf")
+            .nomeArquivoOriginal("certificado.pdf").hashSha256("hash").build();
+
+        when(protocoloRepository.findById(PROTOCOLO_ID)).thenReturn(Optional.of(protocolo));
+        when(usuarioRepository.findByEmail("coordenador@teste.com")).thenReturn(Optional.of(coordenador));
+        when(documentoRepository.findByProtocoloId(PROTOCOLO_ID)).thenReturn(Optional.of(documento));
+        return protocolo;
     }
 
     @ParameterizedTest
@@ -77,6 +155,7 @@ class ProtocoloTriagemServiceTest {
 
         verifyNoInteractions(usuarioRepository);
         verify(auditoriaService, never()).registrar(any(), any(), any(), any(), any());
+        verifyNoInteractions(notificacaoService);
     }
 
     @ParameterizedTest
