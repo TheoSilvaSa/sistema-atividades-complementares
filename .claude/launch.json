@@ -3,7 +3,7 @@
   "configurations": [
     {
       "name": "backend",
-      "runtimeExecutable": "mvnw.cmd",
+      "runtimeExecutable": ".\\mvnw.cmd",
       "runtimeArgs": ["spring-boot:run"],
       "cwd": "backend",
       "port": 8080
