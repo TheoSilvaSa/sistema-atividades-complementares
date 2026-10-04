@@ -97,13 +97,22 @@ describe('errorInterceptor', () => {
       expect(router.navigate).toHaveBeenCalledTimes(1);
     });
 
-    it('não encerra a sessão em 401 do login e exibe o detalhe', () => {
-      http.post('/api/auth/login', {}).subscribe({ error: () => undefined });
+    it('não encerra a sessão nem exibe toast em 401 do login', () => {
+      let status: number | undefined;
+      http.post('/api/auth/login', {}).subscribe({ error: (erro) => (status = erro.status) });
       responder('/api/auth/login', 401, { detail: 'Credenciais inválidas.' });
 
+      expect(status).toBe(401);
       expect(authService.logout).not.toHaveBeenCalled();
       expect(router.navigate).not.toHaveBeenCalled();
-      expect(notification.erro).toHaveBeenCalledOnceWith('Credenciais inválidas.');
+      expect(notification.erro).not.toHaveBeenCalled();
+    });
+
+    it('não exibe toast em outros erros do login', () => {
+      http.post('/api/auth/login', {}).subscribe({ error: () => undefined });
+      responder('/api/auth/login', 400, { detail: 'Um ou mais campos são inválidos.' });
+
+      expect(notification.erro).not.toHaveBeenCalled();
     });
 
     it('exibe o detalhe em 403 sem encerrar a sessão', () => {

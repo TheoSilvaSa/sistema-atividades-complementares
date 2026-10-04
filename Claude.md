@@ -132,13 +132,13 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
-- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
+- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
 - Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 135 testes, todos passando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 32 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 34 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

@@ -18,10 +18,14 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
 
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
+      if (req.url.includes('/auth/login')) {
+        return throwError(() => error);
+      }
+
       const problem = error.error as ProblemDetail | undefined;
       const mensagemBase = problem?.detail ?? 'Ocorreu um erro inesperado. Tente novamente.';
 
-      if (error.status === 401 && !req.url.includes('/auth/login')) {
+      if (error.status === 401) {
         if (authService.getToken() !== null) {
           const rotaLogin = rotaDeLogin(authService.role(), router.url);
           authService.logout();
