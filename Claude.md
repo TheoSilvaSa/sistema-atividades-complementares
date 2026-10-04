@@ -41,6 +41,14 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Autenticação e segurança (RF01, RNF06)
 - JWT + Spring Security, RBAC com `ROLE_ALUNO` e `ROLE_COORDENADOR`. Rotas: `/api/aluno/**` só aluno, `/api/coordenacao/**` só coordenador.
 - Senhas com BCrypt.
+- Respostas de segurança em ProblemDetail (RFC 7807):
+  - sem token, token malformado, assinado com outra chave ou expirado → **401** com `WWW-Authenticate: Bearer` (`ProblemDetailAuthenticationEntryPoint`). O `JwtAuthenticationFilter` não rejeita o token: só deixa de autenticar, e o entry point responde;
+  - token válido em rota de outro perfil → **403** (`ProblemDetailAccessDeniedHandler`);
+  - login com credenciais inválidas → **401** "Credenciais inválidas." (`GlobalExceptionHandler`).
+- No front-end, o `errorInterceptor` trata só o primeiro 401 (logout, toast e redirecionamento). Os seguintes, inclusive o do polling do sino, encontram o token já apagado e só repassam o erro. O destino é escolhido pela role da sessão (coordenador → `/coordenacao/login`, senão `/login`), com a URL atual como reserva.
+- **Melhorias futuras conhecidas:**
+  - o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido continua válido até expirar;
+  - a sessão no front-end não expira por timer: o logout só acontece no primeiro 401 recebido depois da expiração.
 - Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
 - `CorrigirSenhaSeedRunner` só roda com o perfil `fix-password` (utilitário de desenvolvimento).
 - Não deixar valor padrão de segredo em `application.yml` para produção (o `JWT_SECRET` atual tem default só para desenvolvimento).
@@ -107,7 +115,6 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 
 ### Ainda não implementado
 - **RF13 – Exportação CSV/PDF.** Previsto: relatório da turma e extrato individual do aluno, gerados no back-end. CSV com separador `;` e UTF-8 com BOM. PDF com OpenPDF ou openhtmltopdf (não usar iText 7, por causa da licença AGPL). Opcionalmente salvar em `resultados/`.
-- **401 para requisições não autenticadas.** Sem `AuthenticationEntryPoint` configurado no `SecurityConfig`, requisições sem token ou com token expirado não recebem 401 (vêm como outro 4xx). Como o `errorInterceptor` só encerra a sessão e redireciona ao login em 401, um token expirado pode deixar o aluno ou o coordenador numa tela com erros em vez de levá-lo ao login. Será tratado em branch separada.
 - **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
 
 ---
@@ -125,13 +132,13 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
-- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
+- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 130 testes, todos passando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 135 testes, todos passando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 25 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 34 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
