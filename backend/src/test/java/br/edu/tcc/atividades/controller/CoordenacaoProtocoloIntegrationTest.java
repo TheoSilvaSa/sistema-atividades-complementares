@@ -263,9 +263,27 @@ class CoordenacaoProtocoloIntegrationTest {
 
         assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).singleElement().satisfies(notificacao -> {
             assertThat(notificacao.getTipo()).isEqualTo(TipoNotificacao.APROVADO);
+            assertThat(notificacao.getTitulo()).isEqualTo("Certificado aprovado");
             assertThat(notificacao.getUsuario().getId()).isEqualTo(protocolo.getAluno().getId());
             assertThat(notificacao.getMensagem())
                 .isEqualTo("Seu certificado da categoria Monitoria foi aprovado com 20 h aproveitadas.");
+        });
+    }
+
+    @Test
+    void decisao_aprovarComZeroHoras_deveNotificarComoRegistroUsandoStatusDoMotor() throws Exception {
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, 1, null);
+
+        mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))
+                .header("Authorization", "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk());
+
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).singleElement().satisfies(notificacao -> {
+            assertThat(notificacao.getTitulo()).isEqualTo("Certificado registrado");
+            assertThat(notificacao.getMensagem()).isEqualTo("Seu certificado da categoria Monitoria foi registrado, "
+                + "mas a carga horária aproveitável ficou abaixo de 1 hora e frações de hora não são computadas.");
         });
     }
 

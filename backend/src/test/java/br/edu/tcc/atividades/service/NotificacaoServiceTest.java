@@ -93,26 +93,20 @@ class NotificacaoServiceTest {
     @CsvSource(delimiter = '|', value = {
         "CARGA_CURRICULAR_ATINGIDA|Seu certificado da categoria Monitoria foi registrado. Você já completou a carga horária exigida, então ele não gerou horas adicionais.",
         "TETO_CATEGORIA_EXCEDIDO|Seu certificado da categoria Monitoria foi registrado, mas o limite de horas dessa categoria já foi atingido, então ele não gerou horas adicionais.",
-        "ABAIXO_DO_MINIMO_EXIGIDO|Seu certificado da categoria Monitoria foi registrado, mas a carga horária está abaixo do mínimo exigido para essa categoria."
+        "ABAIXO_DO_MINIMO_EXIGIDO|Seu certificado da categoria Monitoria foi registrado, mas a carga horária está abaixo do mínimo exigido para essa categoria.",
+        "SUGERIDO_APROVADO|Seu certificado da categoria Monitoria foi registrado, mas a carga horária aproveitável ficou abaixo de 1 hora e frações de hora não são computadas."
     })
-    void notificarAprovacao_comZeroHoras_deveUsarMotivoCalculadoPeloMotor(StatusPreliminarSugestao status, String mensagemEsperada) {
+    void notificarAprovacao_comZeroHoras_deveRegistrarComMotivoCalculadoPeloMotor(StatusPreliminarSugestao status,
+                                                                                 String mensagemEsperada) {
         Protocolo protocolo = protocolo(null);
         protocolo.setCargaHorariaAproveitada(BigDecimal.ZERO);
 
         notificacaoService.notificarAprovacao(protocolo, status);
 
-        assertThat(capturarNotificacaoSalva().getMensagem()).isEqualTo(mensagemEsperada);
-    }
-
-    @Test
-    void notificarAprovacao_comZeroHorasESugeridoAprovado_deveUsarMensagemPadrao() {
-        Protocolo protocolo = protocolo(null);
-        protocolo.setCargaHorariaAproveitada(BigDecimal.ZERO);
-
-        notificacaoService.notificarAprovacao(protocolo, StatusPreliminarSugestao.SUGERIDO_APROVADO);
-
-        assertThat(capturarNotificacaoSalva().getMensagem())
-            .isEqualTo("Seu certificado da categoria Monitoria foi aprovado com 0 h aproveitadas.");
+        Notificacao salva = capturarNotificacaoSalva();
+        assertThat(salva.getTipo()).isEqualTo(TipoNotificacao.APROVADO);
+        assertThat(salva.getTitulo()).isEqualTo("Certificado registrado");
+        assertThat(salva.getMensagem()).isEqualTo(mensagemEsperada);
     }
 
     @Test

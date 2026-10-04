@@ -54,8 +54,13 @@ public class NotificacaoService {
             ? BigDecimal.ZERO
             : protocolo.getCargaHorariaAproveitada().setScale(0, RoundingMode.FLOOR);
 
-        salvar(protocolo, TipoNotificacao.APROVADO, "Certificado aprovado",
-            mensagemAprovacao(categoria, horas, statusPreliminar));
+        if (horas.signum() > 0) {
+            salvar(protocolo, TipoNotificacao.APROVADO, "Certificado aprovado",
+                "Seu certificado da categoria " + categoria + " foi aprovado com " + horas.toPlainString() + " h aproveitadas.");
+        } else {
+            salvar(protocolo, TipoNotificacao.APROVADO, "Certificado registrado",
+                mensagemRegistroSemHoras(categoria, statusPreliminar));
+        }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -94,10 +99,7 @@ public class NotificacaoService {
         return new MarcacaoNotificacoesResponse(notificacaoRepository.marcarTodasComoLidas(aluno.getId(), Instant.now()));
     }
 
-    private String mensagemAprovacao(String categoria, BigDecimal horas, StatusPreliminarSugestao statusPreliminar) {
-        if (horas.signum() > 0 || statusPreliminar == null) {
-            return mensagemAprovacaoPadrao(categoria, horas);
-        }
+    private String mensagemRegistroSemHoras(String categoria, StatusPreliminarSugestao statusPreliminar) {
         return switch (statusPreliminar) {
             case CARGA_CURRICULAR_ATINGIDA -> "Seu certificado da categoria " + categoria
                 + " foi registrado. Você já completou a carga horária exigida, então ele não gerou horas adicionais.";
@@ -105,13 +107,9 @@ public class NotificacaoService {
                 + " foi registrado, mas o limite de horas dessa categoria já foi atingido, então ele não gerou horas adicionais.";
             case ABAIXO_DO_MINIMO_EXIGIDO -> "Seu certificado da categoria " + categoria
                 + " foi registrado, mas a carga horária está abaixo do mínimo exigido para essa categoria.";
-            case SUGERIDO_APROVADO -> mensagemAprovacaoPadrao(categoria, horas);
+            case SUGERIDO_APROVADO -> "Seu certificado da categoria " + categoria
+                + " foi registrado, mas a carga horária aproveitável ficou abaixo de 1 hora e frações de hora não são computadas.";
         };
-    }
-
-    private String mensagemAprovacaoPadrao(String categoria, BigDecimal horas) {
-        return "Seu certificado da categoria " + categoria + " foi aprovado com "
-            + horas.toPlainString() + " h aproveitadas.";
     }
 
     private void salvar(Protocolo protocolo, TipoNotificacao tipo, String titulo, String mensagem) {
