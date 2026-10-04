@@ -2,15 +2,20 @@ package br.edu.tcc.atividades.controller;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,6 +54,9 @@ class AuthenticationIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Value("${app.jwt.secret}")
+    private String jwtSecret;
 
     private Usuario aluno;
     private Usuario coordenador;
@@ -96,7 +104,9 @@ class AuthenticationIntegrationTest {
         mockMvc.perform(post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.detail").value("Credenciais inválidas."));
     }
 
     @Test
@@ -110,26 +120,84 @@ class AuthenticationIntegrationTest {
     }
 
     @Test
-    void endpointProtegido_semToken_deveSerNegado() throws Exception {
-        mockMvc.perform(get("/api/aluno/certificados"))
-            .andExpect(status().is4xxClientError());
+    void endpointProtegido_semToken_deveRetornar401ComProblemDetail() throws Exception {
+        esperarNaoAutenticado(mockMvc.perform(get("/api/aluno/certificados")), "/api/aluno/certificados");
     }
 
     @Test
-    void endpointDeAluno_comTokenDeCoordenador_deveRetornar403() throws Exception {
+    void endpointProtegido_comCabecalhoQueNaoEBearer_deveRetornar401() throws Exception {
+        esperarNaoAutenticado(mockMvc.perform(get("/api/aluno/certificados")
+                .header(HttpHeaders.AUTHORIZATION, "Basic dXN1YXJpbzpzZW5oYQ==")), "/api/aluno/certificados");
+    }
+
+    @Test
+    void endpointProtegido_comTokenMalformado_deveRetornar401() throws Exception {
+        esperarNaoAutenticado(mockMvc.perform(get("/api/aluno/certificados")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer abc.def.ghi")), "/api/aluno/certificados");
+    }
+
+    @Test
+    void endpointProtegido_comTokenAssinadoComOutraChave_deveRetornar401() throws Exception {
+        JwtTokenProvider outroEmissor = new JwtTokenProvider("outra-chave-secreta-com-pelo-menos-32-caracteres", 60_000);
+        String token = outroEmissor.gerarToken(aluno.getEmail(), aluno.getRole());
+
+        esperarNaoAutenticado(mockMvc.perform(get("/api/aluno/certificados")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)), "/api/aluno/certificados");
+    }
+
+    @Test
+    void endpointProtegido_comTokenExpirado_deveRetornar401() throws Exception {
+        JwtTokenProvider emissorExpirado = new JwtTokenProvider(jwtSecret, -60_000);
+        String token = emissorExpirado.gerarToken(coordenador.getEmail(), coordenador.getRole());
+
+        esperarNaoAutenticado(mockMvc.perform(get("/api/coordenacao/dashboard")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)), "/api/coordenacao/dashboard");
+    }
+
+    @Test
+    void endpointProtegido_semToken_deveRetornar401ComCabecalhosCors() throws Exception {
+        mockMvc.perform(get("/api/aluno/certificados")
+                .header(HttpHeaders.ORIGIN, "http://localhost:4200"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:4200"));
+    }
+
+    @Test
+    void endpointDeAluno_comTokenDeCoordenador_deveRetornar403ComProblemDetail() throws Exception {
         String token = jwtTokenProvider.gerarToken(coordenador.getEmail(), coordenador.getRole());
 
-        mockMvc.perform(get("/api/aluno/certificados")
-                .header("Authorization", "Bearer " + token))
-            .andExpect(status().isForbidden());
+        esperarAcessoNegado(mockMvc.perform(get("/api/aluno/certificados")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)), "/api/aluno/certificados");
     }
 
     @Test
-    void endpointDeCoordenacao_comTokenDeAluno_deveRetornar403() throws Exception {
+    void endpointDeCoordenacao_comTokenDeAluno_deveRetornar403ComProblemDetail() throws Exception {
         String token = jwtTokenProvider.gerarToken(aluno.getEmail(), aluno.getRole());
 
-        mockMvc.perform(get("/api/coordenacao/dashboard")
-                .header("Authorization", "Bearer " + token))
-            .andExpect(status().isForbidden());
+        esperarAcessoNegado(mockMvc.perform(get("/api/coordenacao/dashboard")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)), "/api/coordenacao/dashboard");
+    }
+
+    private void esperarNaoAutenticado(ResultActions resultado, String instance) throws Exception {
+        resultado
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.title").value("Unauthorized"))
+            .andExpect(jsonPath("$.detail").value("Autenticação necessária. Faça login novamente."))
+            .andExpect(jsonPath("$.instance").value(instance))
+            .andExpect(jsonPath("$.timestamp").isNotEmpty());
+    }
+
+    private void esperarAcessoNegado(ResultActions resultado, String instance) throws Exception {
+        resultado
+            .andExpect(status().isForbidden())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(403))
+            .andExpect(jsonPath("$.title").value("Forbidden"))
+            .andExpect(jsonPath("$.detail").value("Acesso negado para este recurso."))
+            .andExpect(jsonPath("$.instance").value(instance))
+            .andExpect(jsonPath("$.timestamp").isNotEmpty());
     }
 }

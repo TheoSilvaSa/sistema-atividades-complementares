@@ -110,9 +110,9 @@ class NotificacaoIntegrationTest {
     }
 
     @Test
-    void listar_semToken_deveSerNegado() throws Exception {
+    void listar_semToken_deveRetornar401() throws Exception {
         mockMvc.perform(get(URL))
-            .andExpect(status().is4xxClientError());
+            .andExpect(status().isUnauthorized());
     }
 
     @Test

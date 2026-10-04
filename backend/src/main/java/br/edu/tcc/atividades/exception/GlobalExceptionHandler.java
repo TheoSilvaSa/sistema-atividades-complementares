@@ -1,6 +1,5 @@
 package br.edu.tcc.atividades.exception;
 
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -23,22 +22,22 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(RecursoNaoEncontradoException.class)
     public ProblemDetail handleRecursoNaoEncontrado(RecursoNaoEncontradoException ex) {
-        return build(HttpStatus.NOT_FOUND, ex.getMessage());
+        return ProblemDetailFactory.criar(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(DuplicidadeDocumentoException.class)
     public ProblemDetail handleDuplicidadeDocumento(DuplicidadeDocumentoException ex) {
-        return build(HttpStatus.CONFLICT, ex.getMessage());
+        return ProblemDetailFactory.criar(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     @ExceptionHandler(RegraNegocioException.class)
     public ProblemDetail handleRegraNegocio(RegraNegocioException ex) {
-        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        return ProblemDetailFactory.criar(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleMethodArgumentNotValid(MethodArgumentNotValidException ex) {
-        ProblemDetail problemDetail = build(HttpStatus.BAD_REQUEST, "Um ou mais campos são inválidos.");
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.BAD_REQUEST, "Um ou mais campos são inválidos.");
         Map<String, String> errors = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors()
             .forEach(fieldError -> errors.put(fieldError.getField(), fieldError.getDefaultMessage()));
@@ -48,7 +47,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ProblemDetail handleConstraintViolation(ConstraintViolationException ex) {
-        ProblemDetail problemDetail = build(HttpStatus.BAD_REQUEST, "Um ou mais parâmetros são inválidos.");
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.BAD_REQUEST, "Um ou mais parâmetros são inválidos.");
         Map<String, String> errors = new LinkedHashMap<>();
         ex.getConstraintViolations()
             .forEach(violation -> errors.put(violation.getPropertyPath().toString(), violation.getMessage()));
@@ -58,33 +57,27 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
-        return build(HttpStatus.BAD_REQUEST, "Corpo da requisição inválido ou campo com formato/tipo incorreto.");
+        return ProblemDetailFactory.criar(HttpStatus.BAD_REQUEST, "Corpo da requisição inválido ou campo com formato/tipo incorreto.");
     }
 
     @ExceptionHandler(AuthenticationException.class)
     public ProblemDetail handleAuthenticationException(AuthenticationException ex) {
-        return build(HttpStatus.UNAUTHORIZED, "Credenciais inválidas.");
+        return ProblemDetailFactory.criar(HttpStatus.UNAUTHORIZED, "Credenciais inválidas.");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
-        return build(HttpStatus.FORBIDDEN, "Acesso negado para este recurso.");
+        return ProblemDetailFactory.criar(HttpStatus.FORBIDDEN, "Acesso negado para este recurso.");
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ProblemDetail handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
-        return build(HttpStatus.PAYLOAD_TOO_LARGE, "Arquivo excede o tamanho máximo permitido (5MB).");
+        return ProblemDetailFactory.criar(HttpStatus.PAYLOAD_TOO_LARGE, "Arquivo excede o tamanho máximo permitido (5MB).");
     }
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGenericException(Exception ex) {
         log.error("Erro interno inesperado", ex);
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "Erro interno inesperado.");
-    }
-
-    private ProblemDetail build(HttpStatus status, String detail) {
-        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(status, detail);
-        problemDetail.setProperty("timestamp", Instant.now());
-        return problemDetail;
+        return ProblemDetailFactory.criar(HttpStatus.INTERNAL_SERVER_ERROR, "Erro interno inesperado.");
     }
 }
