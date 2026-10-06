@@ -4,6 +4,7 @@ import {
   ModoCalculoCategoria,
   MotivoRevisao,
   Role,
+  SituacaoAluno,
   StatusPreliminarSugestao,
   StatusProtocolo,
   TipoNotificacao,
@@ -184,4 +185,14 @@ export interface ContagemNotificacoesResponse {
 
 export interface MarcacaoNotificacoesResponse {
   atualizadas: number;
+}
+
+export interface AlunoResumoResponse {
+  id: number;
+  nome: string;
+  matricula: string | null;
+  cursoNome: string | null;
+  cargaHorariaExigida: number | null;
+  horasAprovadas: number;
+  situacao: SituacaoAluno;
 }
