@@ -68,6 +68,10 @@ export const routes: Routes = [
           import('./features/coordenacao/split-screen/split-screen.component').then((m) => m.SplitScreenComponent),
       },
       {
+        path: 'alunos',
+        loadComponent: () => import('./features/coordenacao/alunos/alunos.component').then((m) => m.AlunosComponent),
+      },
+      {
         path: 'categorias',
         loadComponent: () => import('./features/coordenacao/categorias/categorias.component').then((m) => m.CategoriasComponent),
       },

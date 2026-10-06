@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 
 import { DashboardService } from '../../../core/services/dashboard.service';
+import { ExtratoService } from '../../../core/services/extrato.service';
 import { DashboardAlunoResponse } from '../../../core/models/dto';
 
 @Component({
@@ -9,8 +10,21 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
   standalone: true,
   imports: [DecimalPipe],
   template: `
-    <h1 class="mb-1 text-xl font-semibold text-slate-800">Meu Progresso</h1>
-    <p class="mb-6 text-sm text-slate-500">Acompanhe suas horas de atividades complementares validadas.</p>
+    <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="mb-1 text-xl font-semibold text-slate-800">Meu Progresso</h1>
+        <p class="text-sm text-slate-500">Acompanhe suas horas de atividades complementares validadas.</p>
+      </div>
+      <button
+        type="button"
+        data-testid="baixar-meu-extrato"
+        class="rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+        [disabled]="baixandoExtrato()"
+        (click)="baixarMeuExtrato()"
+      >
+        {{ baixandoExtrato() ? 'Gerando extrato…' : 'Baixar meu extrato' }}
+      </button>
+    </div>
 
     @if (dashboard(); as d) {
       <div class="rounded-2xl bg-white p-6 shadow-sm">
@@ -61,6 +75,7 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
 export class DashboardAlunoComponent implements OnInit {
   protected readonly dashboard = signal<DashboardAlunoResponse | null>(null);
   protected readonly carregando = signal(true);
+  protected readonly baixandoExtrato = signal(false);
 
   protected readonly percentualLimitado = computed(() => {
     const d = this.dashboard();
@@ -71,6 +86,7 @@ export class DashboardAlunoComponent implements OnInit {
   });
 
   private readonly dashboardService = inject(DashboardService);
+  private readonly extratoService = inject(ExtratoService);
 
   ngOnInit(): void {
     this.dashboardService.dashboardAluno().subscribe({
@@ -80,6 +96,12 @@ export class DashboardAlunoComponent implements OnInit {
       },
       error: () => this.carregando.set(false),
     });
+  }
+
+  baixarMeuExtrato(): void {
+    this.baixandoExtrato.set(true);
+    const concluir = () => this.baixandoExtrato.set(false);
+    this.extratoService.baixarMeuExtrato().subscribe({ complete: concluir, error: concluir });
   }
 
   protected larguraProporcionalAoTeto(horasAproveitadas: number, tetoHoras: number): number {

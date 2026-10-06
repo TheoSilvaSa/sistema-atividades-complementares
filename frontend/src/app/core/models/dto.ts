@@ -4,6 +4,7 @@ import {
   ModoCalculoCategoria,
   MotivoRevisao,
   Role,
+  SituacaoAluno,
   StatusPreliminarSugestao,
   StatusProtocolo,
   TipoNotificacao,
@@ -147,6 +148,7 @@ export interface SplitScreenResponse {
   protocoloId: number;
   presignedUrl: string;
   alunoNome: string;
+  alunoId: number;
   categoriaId: number;
   categoriaNome: string;
   status: StatusProtocolo;
@@ -184,4 +186,14 @@ export interface ContagemNotificacoesResponse {
 
 export interface MarcacaoNotificacoesResponse {
   atualizadas: number;
+}
+
+export interface AlunoResumoResponse {
+  id: number;
+  nome: string;
+  matricula: string | null;
+  cursoNome: string | null;
+  cargaHorariaExigida: number | null;
+  horasAprovadas: number;
+  situacao: SituacaoAluno;
 }

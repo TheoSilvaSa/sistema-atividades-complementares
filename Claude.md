@@ -8,7 +8,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 ## Stack e infraestrutura
 
-- **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12).
+- **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS e Tailwind CSS.
 - **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V5). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
@@ -96,12 +96,31 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Título e mensagem são gravados prontos no momento do evento; depois disso só muda a leitura (`lida`, `data_leitura`).
 - Endpoints (`/api/aluno/notificacoes`, só `ROLE_ALUNO`, sempre filtrados pelo usuário do token): `GET ?limite=` (1 a 50, padrão 10), `GET /nao-lidas/contagem`, `PATCH /{id}/lida` (204; notificação de outro aluno → 404) e `PATCH /lidas`.
 
+### Situação do aluno (apto × pendente)
+- **Apto** = curso com `cargaHorariaComplementarExigida` > 0 e soma das horas `APROVADO` ≥ essa carga. Aluno sem curso ou com carga 0 é **pendente**. Regra única em `SituacaoAluno.de` e nas condições JPQL `CONDICAO_APTO`/`CONDICAO_PENDENTE` do `UsuarioRepository`.
+- Usada pela listagem de alunos, pelo extrato e pelo dashboard da coordenação (`countByRole` + `contarAlunosAptos`, 2 consultas agregadas).
+
+### Extrato individual do aluno (RF13)
+- **Somente PDF, sem relatório de turma** (não há vínculo de turma no modelo). Gerado sob demanda, em memória; **não** é salvo em `resultados/`.
+- Endpoints:
+  - `GET /api/coordenacao/alunos?termoBusca=&situacao=APTO|PENDENTE&page=&size=` → `Page<AlunoResumoResponse>` ordenada por nome. Horas aprovadas por subconsulta correlacionada: 2 SQLs por página (dados + contagem), sem N+1;
+  - `GET /api/coordenacao/alunos/{alunoId}/extrato` → extrato de qualquer aluno; id inexistente ou de coordenador → 404;
+  - `GET /api/aluno/extrato` → extrato do próprio aluno (identificado pelo token, sem id na rota).
+  - Resposta `application/pdf`, `Content-Disposition: attachment; filename="extrato-{matricula}-{yyyyMMdd}.pdf"` (sem matrícula: `extrato-aluno-{id}-…`) e `Cache-Control: no-store`. O CORS expõe `Content-Disposition` para o front-end ler o nome.
+- Conteúdo: dados do aluno (nome, matrícula, curso), resumo (carga exigida, horas aprovadas, saldo nunca negativo, % concluído, situação), horas por eixo (os três sempre presentes), horas por categoria (com teto) e todos os certificados em ordem de envio (data, categoria, status, horas só quando `APROVADO`, avaliador, justificativa). Rodapé com data de emissão e "Página X de Y"; cabeçalho da tabela repetido em cada página. Horas truncadas para baixo.
+- `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` só desenha. Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
+- Biblioteca: **OpenPDF 2.4.0** (LGPL 2.1 / MPL 2.0, pacote `com.lowagie`). A linha 3.x foi descartada porque traz o `brotli4j` com binário nativo escolhido pelo SO do build. Fonte **Liberation Sans** (SIL OFL) embutida com `Identity-H`, vinda do `openpdf-fonts-extra` (com exclusão do `openpdf-core-modern`, que duplicaria o núcleo).
+- Front-end: `ExtratoService` baixa como blob (token pelo `authInterceptor`), nomeia pelo `Content-Disposition` e salva via `DownloadArquivoService`. A requisição usa `SILENCIAR_TOAST_ERRO` (o corpo de erro chega como Blob) e o serviço mostra o próprio toast; 401 continua com o `errorInterceptor`.
+- **Melhorias futuras conhecidas:**
+  - o download de extrato pela coordenação **não é registrado em log** (LGPD). O `log_auditoria` é vinculado a protocolo; registrar exigiria migração;
+  - o histórico do aluno tem **N+1**: `findByAlunoIdOrderByDataEnvioDesc` + `ProtocoloMapper` carregam a categoria de forma lazy, uma consulta por protocolo.
+
 ---
 
 ## Funcionalidades por perfil
 
 ### Aluno (`/aluno`)
-- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso) e distribuição por categoria.
+- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria e botão "Baixar meu extrato" (RF13).
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
 - Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
@@ -109,12 +128,13 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Coordenação (`/coordenacao`)
 - `dashboard`: totais por status e alunos aptos × pendentes.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
-- `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo e Aprovar/Rejeitar/Cancelar.
+- `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalho "Extrato do aluno" (usa o `alunoId` do `SplitScreenResponse`).
+- `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botão "Baixar extrato" por linha.
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar.
 - `cursos`: carga horária complementar exigida.
 
 ### Ainda não implementado
-- **RF13 – Extrato individual do aluno.** Decisão: **sem relatório de turma** (não há vínculo de turma no modelo). Previsto: extrato individual em **PDF** gerado no back-end (dados do aluno, carga exigida × aprovada × saldo, horas por categoria e eixo, lista de certificados com status, horas, avaliador e justificativa, data de emissão), disponível para a coordenação e, opcionalmente, para o próprio aluno. **CSV opcional** com a mesma lista de certificados (separador `;`, UTF-8 com BOM). PDF com OpenPDF ou openhtmltopdf (não usar iText 7, por causa da licença AGPL). Opcionalmente salvar em `resultados/`.
+- **RF13 – CSV do extrato (opcional).** O PDF está implementado. Se for feito, o CSV traz a mesma lista de certificados, com separador `;`, UTF-8 com BOM, aspas em campos com `;`, aspas ou quebra de linha e proteção contra injeção de fórmula (prefixar `'` em valores que comecem com `=`, `+`, `-` ou `@`, já que a justificativa é texto livre).
 - **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
 
 ---
@@ -135,10 +155,10 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 135 testes, todos passando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 167 testes, todos passando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 34 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 52 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

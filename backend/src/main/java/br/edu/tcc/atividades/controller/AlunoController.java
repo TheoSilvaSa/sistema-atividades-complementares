@@ -21,6 +21,7 @@ import br.edu.tcc.atividades.dto.response.DocumentoResponse;
 import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
 import br.edu.tcc.atividades.service.CategoriaAtividadeService;
 import br.edu.tcc.atividades.service.CertificadoService;
+import br.edu.tcc.atividades.service.extrato.ExtratoService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -31,6 +32,7 @@ public class AlunoController {
 
     private final CertificadoService certificadoService;
     private final CategoriaAtividadeService categoriaAtividadeService;
+    private final ExtratoService extratoService;
 
     @GetMapping("/categorias")
     public ResponseEntity<List<CategoriaResponse>> listarCategoriasAtivas() {
@@ -59,5 +61,10 @@ public class AlunoController {
     @GetMapping("/certificados/{id}/documento")
     public ResponseEntity<DocumentoResponse> obterDocumento(@PathVariable Long id, Authentication authentication) {
         return ResponseEntity.ok(certificadoService.obterDocumento(id, authentication.getName()));
+    }
+
+    @GetMapping("/extrato")
+    public ResponseEntity<byte[]> extrato(Authentication authentication) {
+        return RespostaArquivo.pdf(extratoService.exportarPdfDoAluno(authentication.getName()));
     }
 }

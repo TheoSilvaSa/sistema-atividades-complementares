@@ -67,6 +67,7 @@ public class ProtocoloTriagemService {
             protocolo.getId(),
             presignedUrl,
             protocolo.getAluno().getNome(),
+            protocolo.getAluno().getId(),
             protocolo.getCategoria().getId(),
             protocolo.getCategoria().getNome(),
             protocolo.getStatus(),

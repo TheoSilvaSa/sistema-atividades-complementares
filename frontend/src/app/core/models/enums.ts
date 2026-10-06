@@ -48,3 +48,8 @@ export enum ModoCalculoCategoria {
   PERCENTUAL = 'PERCENTUAL',
   HORAS_FIXAS = 'HORAS_FIXAS',
 }
+
+export enum SituacaoAluno {
+  APTO = 'APTO',
+  PENDENTE = 'PENDENTE',
+}

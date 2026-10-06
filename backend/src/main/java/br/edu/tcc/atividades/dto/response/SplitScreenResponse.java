@@ -11,6 +11,7 @@ public record SplitScreenResponse(
     Long protocoloId,
     String presignedUrl,
     String alunoNome,
+    Long alunoId,
     Long categoriaId,
     String categoriaNome,
     StatusProtocolo status,

@@ -18,6 +18,7 @@ export class CoordenacaoLayoutComponent {
   protected readonly links: NavLink[] = [
     { label: 'Dashboard', path: '/coordenacao/dashboard' },
     { label: 'Triagem', path: '/coordenacao/triagem' },
+    { label: 'Alunos', path: '/coordenacao/alunos' },
     { label: 'Categorias', path: '/coordenacao/categorias' },
     { label: 'Cursos', path: '/coordenacao/cursos' },
   ];

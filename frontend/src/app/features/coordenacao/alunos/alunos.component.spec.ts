@@ -1,0 +1,155 @@
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { Subject, of } from 'rxjs';
+
+import { AlunoResumoResponse } from '../../../core/models/dto';
+import { SituacaoAluno } from '../../../core/models/enums';
+import { Page } from '../../../core/models/page';
+import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
+import { ExtratoService } from '../../../core/services/extrato.service';
+import { AlunosComponent, TAMANHO_PAGINA_ALUNOS } from './alunos.component';
+
+const APTA: AlunoResumoResponse = {
+  id: 1,
+  nome: 'Ana Apta',
+  matricula: '2024001',
+  cursoNome: 'Análise e Desenvolvimento de Sistemas',
+  cargaHorariaExigida: 100,
+  horasAprovadas: 100,
+  situacao: SituacaoAluno.APTO,
+};
+
+const SEM_CURSO: AlunoResumoResponse = {
+  id: 2,
+  nome: 'Bruno Sem Curso',
+  matricula: null,
+  cursoNome: null,
+  cargaHorariaExigida: null,
+  horasAprovadas: 30,
+  situacao: SituacaoAluno.PENDENTE,
+};
+
+function pagina(content: AlunoResumoResponse[], number = 0, totalPages = 1): Page<AlunoResumoResponse> {
+  return {
+    content,
+    number,
+    totalPages,
+    totalElements: content.length,
+    size: TAMANHO_PAGINA_ALUNOS,
+    first: number === 0,
+    last: number === totalPages - 1,
+    numberOfElements: content.length,
+  };
+}
+
+describe('AlunosComponent', () => {
+  let fixture: ComponentFixture<AlunosComponent>;
+  let alunosService: jasmine.SpyObj<AlunosCoordenacaoService>;
+  let extratoService: jasmine.SpyObj<ExtratoService>;
+
+  beforeEach(() => {
+    alunosService = jasmine.createSpyObj<AlunosCoordenacaoService>('AlunosCoordenacaoService', ['listar']);
+    alunosService.listar.and.returnValue(of(pagina([APTA, SEM_CURSO], 0, 2)));
+    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno']);
+
+    TestBed.configureTestingModule({
+      imports: [AlunosComponent],
+      providers: [
+        { provide: AlunosCoordenacaoService, useValue: alunosService },
+        { provide: ExtratoService, useValue: extratoService },
+      ],
+    });
+    fixture = TestBed.createComponent(AlunosComponent);
+    fixture.detectChanges();
+  });
+
+  function elementos(testId: string): HTMLElement[] {
+    return fixture.debugElement.queryAll(By.css(`[data-testid="${testId}"]`)).map((e) => e.nativeElement);
+  }
+
+  it('carrega a primeira página e mostra horas, curso e situação de cada aluno', () => {
+    expect(alunosService.listar).toHaveBeenCalledOnceWith(0, TAMANHO_PAGINA_ALUNOS, undefined, undefined);
+
+    const linhas = elementos('linha-aluno');
+    expect(linhas.length).toBe(2);
+    expect(linhas[0].textContent).toContain('Ana Apta');
+    expect(linhas[0].textContent).toContain('Análise e Desenvolvimento de Sistemas');
+    expect(linhas[1].textContent).toContain('Sem curso vinculado');
+    expect(elementos('horas').map((e) => e.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '100 / 100 h',
+      '30 / — h',
+    ]);
+    expect(elementos('situacao').map((e) => e.textContent?.trim())).toEqual(['Apto', 'Pendente']);
+  });
+
+  it('busca por nome ou matrícula após a pausa na digitação, voltando à primeira página', fakeAsync(() => {
+    alunosService.listar.calls.reset();
+    const busca = elementos('busca')[0] as HTMLInputElement;
+
+    busca.value = 'ana';
+    busca.dispatchEvent(new Event('input'));
+    tick(299);
+    expect(alunosService.listar).not.toHaveBeenCalled();
+
+    tick(1);
+    expect(alunosService.listar).toHaveBeenCalledOnceWith(0, TAMANHO_PAGINA_ALUNOS, 'ana', undefined);
+  }));
+
+  it('filtra por situação', fakeAsync(() => {
+    alunosService.listar.calls.reset();
+    const filtro = elementos('filtro-situacao')[0] as HTMLSelectElement;
+
+    filtro.value = filtro.options[2].value;
+    filtro.dispatchEvent(new Event('change'));
+    tick();
+
+    expect(alunosService.listar).toHaveBeenCalledOnceWith(0, TAMANHO_PAGINA_ALUNOS, undefined, SituacaoAluno.PENDENTE);
+  }));
+
+  it('navega para a próxima página', () => {
+    alunosService.listar.calls.reset();
+
+    elementos('proxima-pagina')[0].click();
+
+    expect(alunosService.listar).toHaveBeenCalledOnceWith(1, TAMANHO_PAGINA_ALUNOS, undefined, undefined);
+  });
+
+  it('baixa o extrato do aluno da linha e bloqueia o botão enquanto o arquivo é gerado', () => {
+    const download = new Subject<void>();
+    extratoService.baixarExtratoDoAluno.and.returnValue(download);
+    const botao = () => elementos('baixar-extrato')[0] as HTMLButtonElement;
+
+    botao().click();
+    fixture.detectChanges();
+
+    expect(extratoService.baixarExtratoDoAluno).toHaveBeenCalledOnceWith(APTA.id);
+    expect(botao().disabled).toBeTrue();
+    expect(botao().textContent?.trim()).toBe('Gerando…');
+    expect((elementos('baixar-extrato')[1] as HTMLButtonElement).disabled).toBeFalse();
+
+    download.complete();
+    fixture.detectChanges();
+
+    expect(botao().disabled).toBeFalse();
+    expect(botao().textContent?.trim()).toBe('Baixar extrato');
+  });
+
+  it('libera o botão quando o download falha', () => {
+    const download = new Subject<void>();
+    extratoService.baixarExtratoDoAluno.and.returnValue(download);
+
+    (elementos('baixar-extrato')[0] as HTMLButtonElement).click();
+    download.error(new Error('falhou'));
+    fixture.detectChanges();
+
+    expect((elementos('baixar-extrato')[0] as HTMLButtonElement).disabled).toBeFalse();
+  });
+
+  it('mostra mensagem quando nenhum aluno é encontrado', () => {
+    alunosService.listar.and.returnValue(of(pagina([])));
+    fixture = TestBed.createComponent(AlunosComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Nenhum aluno encontrado.');
+  });
+});

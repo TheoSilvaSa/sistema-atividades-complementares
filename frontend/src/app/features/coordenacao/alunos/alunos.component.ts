@@ -1,0 +1,210 @@
+import { DecimalPipe } from '@angular/common';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
+
+import { AlunoResumoResponse } from '../../../core/models/dto';
+import { SituacaoAluno } from '../../../core/models/enums';
+import { Page } from '../../../core/models/page';
+import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
+import { ExtratoService } from '../../../core/services/extrato.service';
+
+export const TAMANHO_PAGINA_ALUNOS = 10;
+
+@Component({
+  selector: 'app-alunos',
+  standalone: true,
+  imports: [DecimalPipe, FormsModule],
+  template: `
+    <h1 class="mb-1 text-xl font-semibold text-slate-800">Alunos</h1>
+    <p class="mb-6 text-sm text-slate-500">Acompanhamento da carga horária complementar e emissão do extrato individual.</p>
+
+    <div class="mb-4 flex flex-wrap items-center justify-end gap-2">
+      <input
+        type="text"
+        data-testid="busca"
+        placeholder="Buscar por nome ou matrícula"
+        class="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        [(ngModel)]="termoBusca"
+        (ngModelChange)="aoDigitarBusca($event)"
+      />
+      <select
+        data-testid="filtro-situacao"
+        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        [(ngModel)]="situacaoFiltro"
+        (ngModelChange)="aoMudarFiltro()"
+      >
+        <option [ngValue]="undefined">Todas as situações</option>
+        <option [ngValue]="SituacaoAluno.APTO">Aptos</option>
+        <option [ngValue]="SituacaoAluno.PENDENTE">Pendentes</option>
+      </select>
+    </div>
+
+    @if (pagina(); as p) {
+      @if (p.content.length === 0) {
+        <div class="rounded-2xl bg-white p-8 text-center text-sm text-slate-500 shadow-sm">Nenhum aluno encontrado.</div>
+      } @else {
+        <div class="overflow-hidden rounded-2xl bg-white shadow-sm">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+              <tr>
+                <th class="px-4 py-3">Aluno</th>
+                <th class="px-4 py-3">Curso</th>
+                <th class="px-4 py-3">Horas aprovadas</th>
+                <th class="px-4 py-3">Situação</th>
+                <th class="px-4 py-3"></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              @for (aluno of p.content; track aluno.id) {
+                <tr data-testid="linha-aluno">
+                  <td class="px-4 py-3">
+                    <p class="font-medium text-slate-800">{{ aluno.nome }}</p>
+                    <p class="text-xs text-slate-500">{{ aluno.matricula ?? '—' }}</p>
+                  </td>
+                  <td class="px-4 py-3 text-slate-600">
+                    @if (aluno.cursoNome) {
+                      {{ aluno.cursoNome }}
+                    } @else {
+                      <span class="italic text-slate-400">Sem curso vinculado</span>
+                    }
+                  </td>
+                  <td class="px-4 py-3">
+                    <p data-testid="horas" class="text-slate-700">
+                      {{ aluno.horasAprovadas | number: '1.0-0' }} / {{ aluno.cargaHorariaExigida ?? '—' }} h
+                    </p>
+                    <div class="mt-1 h-1.5 w-32 overflow-hidden rounded-full bg-slate-100">
+                      <div class="h-full rounded-full bg-blue-600" [style.width.%]="percentual(aluno)"></div>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span
+                      data-testid="situacao"
+                      class="rounded-full px-3 py-1 text-xs font-semibold"
+                      [class.bg-emerald-100]="aluno.situacao === SituacaoAluno.APTO"
+                      [class.text-emerald-700]="aluno.situacao === SituacaoAluno.APTO"
+                      [class.bg-amber-100]="aluno.situacao === SituacaoAluno.PENDENTE"
+                      [class.text-amber-700]="aluno.situacao === SituacaoAluno.PENDENTE"
+                    >
+                      {{ aluno.situacao === SituacaoAluno.APTO ? 'Apto' : 'Pendente' }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      data-testid="baixar-extrato"
+                      class="rounded-lg border border-blue-600 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+                      [disabled]="baixando().has(aluno.id)"
+                      (click)="baixarExtrato(aluno)"
+                    >
+                      {{ baixando().has(aluno.id) ? 'Gerando…' : 'Baixar extrato' }}
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-4 flex items-center justify-between text-sm text-slate-500">
+          <span>Página {{ p.number + 1 }} de {{ p.totalPages || 1 }} · {{ p.totalElements }} aluno(s)</span>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              data-testid="pagina-anterior"
+              class="rounded-lg border border-slate-300 px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-50"
+              [disabled]="p.first"
+              (click)="mudarPagina(p.number - 1)"
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              data-testid="proxima-pagina"
+              class="rounded-lg border border-slate-300 px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-50"
+              [disabled]="p.last"
+              (click)="mudarPagina(p.number + 1)"
+            >
+              Próxima
+            </button>
+          </div>
+        </div>
+      }
+    } @else if (carregando()) {
+      <p class="text-sm text-slate-500">Carregando...</p>
+    }
+  `,
+})
+export class AlunosComponent implements OnInit, OnDestroy {
+  protected readonly SituacaoAluno = SituacaoAluno;
+  protected readonly pagina = signal<Page<AlunoResumoResponse> | null>(null);
+  protected readonly carregando = signal(true);
+  protected readonly baixando = signal<ReadonlySet<number>>(new Set());
+  protected termoBusca = '';
+  protected situacaoFiltro: SituacaoAluno | undefined;
+  private paginaAtual = 0;
+
+  private readonly alunosService = inject(AlunosCoordenacaoService);
+  private readonly extratoService = inject(ExtratoService);
+
+  private readonly buscaSubject = new Subject<string>();
+  private readonly buscaSubscription: Subscription = this.buscaSubject
+    .pipe(debounceTime(300), distinctUntilChanged())
+    .subscribe(() => {
+      this.paginaAtual = 0;
+      this.carregar();
+    });
+
+  ngOnInit(): void {
+    this.carregar();
+  }
+
+  ngOnDestroy(): void {
+    this.buscaSubscription.unsubscribe();
+  }
+
+  aoDigitarBusca(termo: string): void {
+    this.buscaSubject.next(termo);
+  }
+
+  aoMudarFiltro(): void {
+    this.paginaAtual = 0;
+    this.carregar();
+  }
+
+  mudarPagina(pagina: number): void {
+    this.paginaAtual = pagina;
+    this.carregar();
+  }
+
+  percentual(aluno: AlunoResumoResponse): number {
+    if (!aluno.cargaHorariaExigida) {
+      return 0;
+    }
+    return Math.min((aluno.horasAprovadas / aluno.cargaHorariaExigida) * 100, 100);
+  }
+
+  baixarExtrato(aluno: AlunoResumoResponse): void {
+    this.baixando.update((ids) => new Set(ids).add(aluno.id));
+    const concluir = () =>
+      this.baixando.update((ids) => {
+        const restantes = new Set(ids);
+        restantes.delete(aluno.id);
+        return restantes;
+      });
+    this.extratoService.baixarExtratoDoAluno(aluno.id).subscribe({ complete: concluir, error: concluir });
+  }
+
+  private carregar(): void {
+    this.carregando.set(true);
+    this.alunosService
+      .listar(this.paginaAtual, TAMANHO_PAGINA_ALUNOS, this.termoBusca.trim() || undefined, this.situacaoFiltro)
+      .subscribe({
+        next: (pagina) => {
+          this.pagina.set(pagina);
+          this.carregando.set(false);
+        },
+        error: () => this.carregando.set(false),
+      });
+  }
+}

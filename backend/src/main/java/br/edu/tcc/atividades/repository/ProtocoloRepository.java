@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse;
+import br.edu.tcc.atividades.repository.projection.HorasPorCategoriaEixo;
 
 public interface ProtocoloRepository extends JpaRepository<Protocolo, Long> {
 
@@ -47,4 +48,16 @@ public interface ProtocoloRepository extends JpaRepository<Protocolo, Long> {
         + "group by p.categoria.id, p.categoria.nome, p.categoria.tetoHoras")
     List<HorasPorCategoriaResponse> somarHorasAprovadasPorCategoriaAgrupado(@Param("alunoId") Long alunoId,
                                                                              @Param("status") StatusProtocolo status);
+
+    @Query("select new br.edu.tcc.atividades.repository.projection.HorasPorCategoriaEixo("
+        + "p.categoria.nome, p.categoria.eixoAcademico, coalesce(sum(p.cargaHorariaAproveitada), 0), p.categoria.tetoHoras) "
+        + "from Protocolo p where p.aluno.id = :alunoId and p.status = :status "
+        + "group by p.categoria.id, p.categoria.nome, p.categoria.eixoAcademico, p.categoria.tetoHoras "
+        + "order by p.categoria.nome")
+    List<HorasPorCategoriaEixo> somarHorasAprovadasPorCategoriaEEixo(@Param("alunoId") Long alunoId,
+                                                                      @Param("status") StatusProtocolo status);
+
+    @Query("select p from Protocolo p join fetch p.categoria left join fetch p.avaliadoPor "
+        + "where p.aluno.id = :alunoId order by p.dataEnvio, p.id")
+    List<Protocolo> listarParaExtrato(@Param("alunoId") Long alunoId);
 }
