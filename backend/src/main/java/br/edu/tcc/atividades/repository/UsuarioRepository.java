@@ -1,6 +1,5 @@
 package br.edu.tcc.atividades.repository;
 
-import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -36,7 +35,11 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     boolean existsByEmail(String email);
 
-    List<Usuario> findByRole(Role role);
+    long countByRole(Role role);
+
+    @Query("select count(u) from Usuario u left join u.curso c "
+        + "where u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO and " + CONDICAO_APTO)
+    long contarAlunosAptos();
 
     @Query("select u from Usuario u left join fetch u.curso "
         + "where u.id = :id and u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO")
