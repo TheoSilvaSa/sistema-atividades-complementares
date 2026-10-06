@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
+import { ExtratoService } from '../../../core/services/extrato.service';
 import { TriagemService } from '../../../core/services/triagem.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
@@ -30,7 +31,18 @@ import { CategoriaSelectComponent } from '../../../shared/components/categoria-s
             <span class="ml-2 text-xs text-orange-600">{{ motivoRevisaoLabel(d.motivoRevisao) }}</span>
           }
         </div>
-        <button type="button" class="text-sm text-blue-600 hover:underline" (click)="voltar()">← Voltar para a fila</button>
+        <div class="flex items-center gap-4">
+          <button
+            type="button"
+            data-testid="extrato-aluno"
+            class="rounded-lg border border-blue-600 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+            [disabled]="baixandoExtrato()"
+            (click)="baixarExtratoDoAluno(d.alunoId)"
+          >
+            {{ baixandoExtrato() ? 'Gerando extrato…' : 'Extrato do aluno' }}
+          </button>
+          <button type="button" class="text-sm text-blue-600 hover:underline" (click)="voltar()">← Voltar para a fila</button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -202,6 +214,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly simulando = signal(false);
   protected readonly processando = signal(false);
   protected readonly sugestao = signal<SugestaoAproveitamentoResponse | null>(null);
+  protected readonly baixandoExtrato = signal(false);
 
   protected readonly somenteLeitura = computed(() => {
     const status = this.dados()?.status;
@@ -233,6 +246,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   private readonly categoriaService = inject(CategoriaService);
   private readonly notification = inject(NotificationService);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly extratoService = inject(ExtratoService);
 
   ngOnInit(): void {
     this.protocoloId = Number(this.route.snapshot.paramMap.get('id'));
@@ -256,6 +270,12 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.simulacaoEmAndamento?.unsubscribe();
+  }
+
+  baixarExtratoDoAluno(alunoId: number): void {
+    this.baixandoExtrato.set(true);
+    const concluir = () => this.baixandoExtrato.set(false);
+    this.extratoService.baixarExtratoDoAluno(alunoId).subscribe({ complete: concluir, error: concluir });
   }
 
   documentoUrlSeguro(): SafeResourceUrl {

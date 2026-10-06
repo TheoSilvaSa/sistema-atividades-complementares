@@ -148,6 +148,7 @@ export interface SplitScreenResponse {
   protocoloId: number;
   presignedUrl: string;
   alunoNome: string;
+  alunoId: number;
   categoriaId: number;
   categoriaNome: string;
   status: StatusProtocolo;
