@@ -38,6 +38,10 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     List<Usuario> findByRole(Role role);
 
+    @Query("select u from Usuario u left join fetch u.curso "
+        + "where u.id = :id and u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO")
+    Optional<Usuario> findAlunoComCursoById(@Param("id") Long id);
+
     @Query(value = "select new br.edu.tcc.atividades.dto.response.AlunoResumoResponse("
         + "u.id, u.nome, u.matricula, c.nome, c.cargaHorariaComplementarExigida, " + HORAS_APROVADAS + ") "
         + FILTROS_LISTAGEM_ALUNOS + " order by lower(u.nome), u.id",

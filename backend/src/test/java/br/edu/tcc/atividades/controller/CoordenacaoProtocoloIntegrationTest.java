@@ -196,7 +196,8 @@ class CoordenacaoProtocoloIntegrationTest {
                 .header("Authorization", "Bearer " + tokenCoordenador))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.presignedUrl").value("https://bucket-teste.s3.amazonaws.com/simulado.pdf?assinatura=teste"))
-            .andExpect(jsonPath("$.alunoNome").value("Aluno Protocolo"));
+            .andExpect(jsonPath("$.alunoNome").value("Aluno Protocolo"))
+            .andExpect(jsonPath("$.alunoId").value(protocolo.getAluno().getId()));
     }
 
     @Test

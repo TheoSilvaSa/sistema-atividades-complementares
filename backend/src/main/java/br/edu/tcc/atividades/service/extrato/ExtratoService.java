@@ -1,0 +1,121 @@
+package br.edu.tcc.atividades.service.extrato;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import br.edu.tcc.atividades.domain.entity.Protocolo;
+import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.EixoAcademico;
+import br.edu.tcc.atividades.domain.enums.SituacaoAluno;
+import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
+import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
+import br.edu.tcc.atividades.repository.ProtocoloRepository;
+import br.edu.tcc.atividades.repository.UsuarioRepository;
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+public class ExtratoService {
+
+    private static final BigDecimal CEM = BigDecimal.valueOf(100);
+
+    private final UsuarioRepository usuarioRepository;
+    private final ProtocoloRepository protocoloRepository;
+    private final ExtratoPdfGenerator extratoPdfGenerator;
+    private final Clock clock;
+
+    @Transactional(readOnly = true)
+    public ArquivoGerado exportarPdf(Long alunoId) {
+        Usuario aluno = usuarioRepository.findAlunoComCursoById(alunoId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: id=" + alunoId));
+        ExtratoAluno extrato = montar(aluno);
+        return new ArquivoGerado(nomeArquivo(aluno, extrato.emitidoEm()), extratoPdfGenerator.gerar(extrato));
+    }
+
+    @Transactional(readOnly = true)
+    public ArquivoGerado exportarPdfDoAluno(String emailAluno) {
+        Usuario aluno = usuarioRepository.findByEmail(emailAluno)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: " + emailAluno));
+        return exportarPdf(aluno.getId());
+    }
+
+    ExtratoAluno montar(Usuario aluno) {
+        Integer cargaHorariaExigida = aluno.getCurso() != null ? aluno.getCurso().getCargaHorariaComplementarExigida() : null;
+        boolean possuiCargaExigida = cargaHorariaExigida != null && cargaHorariaExigida > 0;
+
+        BigDecimal horasAprovadas = truncar(Objects.requireNonNullElse(
+            protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO));
+
+        List<ExtratoAluno.HorasCategoria> horasPorCategoria = protocoloRepository
+            .somarHorasAprovadasPorCategoriaEEixo(aluno.getId(), StatusProtocolo.APROVADO).stream()
+            .map(linha -> new ExtratoAluno.HorasCategoria(
+                linha.categoriaNome(), linha.eixoAcademico(), truncar(linha.horasAprovadas()), linha.tetoHoras()))
+            .toList();
+
+        List<ExtratoAluno.HorasEixo> horasPorEixo = Arrays.stream(EixoAcademico.values())
+            .map(eixo -> new ExtratoAluno.HorasEixo(eixo, horasPorCategoria.stream()
+                .filter(linha -> linha.eixo() == eixo)
+                .map(ExtratoAluno.HorasCategoria::horas)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)))
+            .toList();
+
+        List<ExtratoAluno.Certificado> certificados = protocoloRepository.listarParaExtrato(aluno.getId()).stream()
+            .map(this::paraCertificado)
+            .toList();
+
+        BigDecimal saldo = possuiCargaExigida
+            ? BigDecimal.valueOf(cargaHorariaExigida).subtract(horasAprovadas).max(BigDecimal.ZERO)
+            : null;
+        BigDecimal percentualConcluido = possuiCargaExigida
+            ? horasAprovadas.multiply(CEM).divide(BigDecimal.valueOf(cargaHorariaExigida), 0, RoundingMode.FLOOR)
+            : null;
+
+        return new ExtratoAluno(
+            aluno.getNome(),
+            aluno.getMatricula(),
+            aluno.getCurso() != null ? aluno.getCurso().getNome() : null,
+            cargaHorariaExigida,
+            horasAprovadas,
+            saldo,
+            percentualConcluido,
+            SituacaoAluno.de(cargaHorariaExigida, horasAprovadas),
+            horasPorEixo,
+            horasPorCategoria,
+            certificados,
+            LocalDateTime.now(clock));
+    }
+
+    private ExtratoAluno.Certificado paraCertificado(Protocolo protocolo) {
+        BigDecimal horasAproveitadas = protocolo.getStatus() == StatusProtocolo.APROVADO
+            && protocolo.getCargaHorariaAproveitada() != null
+            ? truncar(protocolo.getCargaHorariaAproveitada())
+            : null;
+        return new ExtratoAluno.Certificado(
+            LocalDateTime.ofInstant(protocolo.getDataEnvio(), clock.getZone()),
+            protocolo.getCategoria().getNome(),
+            protocolo.getStatus(),
+            horasAproveitadas,
+            protocolo.getAvaliadoPor() != null ? protocolo.getAvaliadoPor().getNome() : null,
+            protocolo.getJustificativaDecisao());
+    }
+
+    private static String nomeArquivo(Usuario aluno, LocalDateTime emitidoEm) {
+        String matricula = aluno.getMatricula() != null ? aluno.getMatricula().replaceAll("[^A-Za-z0-9_-]", "") : "";
+        String identificador = StringUtils.hasText(matricula) ? matricula : "aluno-" + aluno.getId();
+        return "extrato-" + identificador + "-" + emitidoEm.format(DateTimeFormatter.BASIC_ISO_DATE) + ".pdf";
+    }
+
+    private static BigDecimal truncar(BigDecimal valor) {
+        return valor.setScale(0, RoundingMode.FLOOR);
+    }
+}
