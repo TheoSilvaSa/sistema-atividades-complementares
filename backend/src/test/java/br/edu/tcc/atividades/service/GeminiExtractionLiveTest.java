@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import br.edu.tcc.atividades.config.GeminiConfig;
 import br.edu.tcc.atividades.config.GeminiProperties;
 import br.edu.tcc.atividades.config.TextractProperties;
 import lombok.extern.slf4j.Slf4j;
@@ -48,9 +49,11 @@ class GeminiExtractionLiveTest {
         GeminiProperties geminiProperties = new GeminiProperties(
             System.getenv("GEMINI_API_KEY"),
             System.getenv().getOrDefault("GEMINI_MODEL", "gemini-3.6-flash"),
-            System.getenv().getOrDefault("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/models"));
+            System.getenv("GEMINI_FALLBACK_MODEL"),
+            System.getenv().getOrDefault("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/models"),
+            5_000, 60_000, 90_000, 3, 1_000, 2_000);
         TextractProperties textractProperties = new TextractProperties(10_000, 80.0);
-        RestClient restClient = RestClient.builder().baseUrl(geminiProperties.baseUrl()).build();
+        RestClient restClient = new GeminiConfig(geminiProperties).geminiRestClient();
         GeminiExtractionService geminiExtractionService = new GeminiExtractionService(
             restClient, geminiProperties, textractProperties, new ObjectMapper());
 

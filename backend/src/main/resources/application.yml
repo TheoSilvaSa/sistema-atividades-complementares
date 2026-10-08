@@ -34,7 +34,14 @@ app:
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.6-flash}
+    fallback-model: ${GEMINI_FALLBACK_MODEL:}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/models}
+    connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${GEMINI_READ_TIMEOUT_MS:20000}
+    total-timeout-ms: ${GEMINI_TOTAL_TIMEOUT_MS:30000}
+    max-attempts: ${GEMINI_MAX_ATTEMPTS:3}
+    backoff-initial-ms: ${GEMINI_BACKOFF_INITIAL_MS:1000}
+    min-attempt-ms: ${GEMINI_MIN_ATTEMPT_MS:2000}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
 

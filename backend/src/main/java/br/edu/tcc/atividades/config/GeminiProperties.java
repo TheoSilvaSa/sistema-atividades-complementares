@@ -6,6 +6,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record GeminiProperties(
     String apiKey,
     String model,
-    String baseUrl
+    String fallbackModel,
+    String baseUrl,
+    long connectTimeoutMs,
+    long readTimeoutMs,
+    long totalTimeoutMs,
+    int maxAttempts,
+    long backoffInitialMs,
+    long minAttemptMs
 ) {
 }
