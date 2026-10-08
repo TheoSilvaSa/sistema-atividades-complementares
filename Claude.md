@@ -13,6 +13,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 - **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V5). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
+- **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
 - **Produção:** ainda não publicada. Não há Dockerfile nem Nginx no repositório.
 
 ### Armazenamento (Amazon S3, RNF11)
@@ -62,7 +63,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - a sessão no front-end não expira por timer: o logout só acontece no primeiro 401 recebido depois da expiração.
 - Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
 - `CorrigirSenhaSeedRunner` só roda com o perfil `fix-password` (utilitário de desenvolvimento).
-- Não deixar valor padrão de segredo em `application.yml` para produção (o `JWT_SECRET` atual tem default só para desenvolvimento).
+- Não deixar valor padrão de segredo em `application.yml`. Segredo com default só nos arquivos do perfil `dev` ou `test`; em produção, `JWT_SECRET` vem sempre da variável de ambiente.
 
 ---
 

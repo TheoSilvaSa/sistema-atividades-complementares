@@ -14,5 +14,8 @@ logging:
     org.hibernate.SQL: DEBUG
 
 app:
+  jwt:
+    # somente desenvolvimento
+    secret: ${JWT_SECRET:dev-only-jwt-secret-nao-usar-em-producao-2026}
   gemini:
     fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-3.5-flash-lite}
