@@ -46,7 +46,8 @@ class GeminiConfigTest {
         servidor.start();
 
         GeminiProperties geminiProperties = new GeminiProperties(
-            "chave-de-teste", "modelo", "http://127.0.0.1:" + servidor.getAddress().getPort(), 1_000, READ_TIMEOUT_MS);
+            "chave-de-teste", "modelo", "http://127.0.0.1:" + servidor.getAddress().getPort(),
+            1_000, READ_TIMEOUT_MS, 30_000, 3, 1_000, 2_000);
         restClient = new GeminiConfig(geminiProperties).geminiRestClient();
     }
 

@@ -8,6 +8,10 @@ public record GeminiProperties(
     String model,
     String baseUrl,
     long connectTimeoutMs,
-    long readTimeoutMs
+    long readTimeoutMs,
+    long totalTimeoutMs,
+    int maxAttempts,
+    long backoffInitialMs,
+    long minAttemptMs
 ) {
 }
