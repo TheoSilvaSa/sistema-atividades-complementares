@@ -38,7 +38,7 @@ class GeminiExtractionServiceTest {
     @BeforeEach
     void setUp() {
         GeminiProperties geminiProperties = new GeminiProperties(
-            "chave-de-teste", "gemini-3.6-flash", "https://generativelanguage.googleapis.com/v1beta/models");
+            "chave-de-teste", "gemini-3.6-flash", "https://generativelanguage.googleapis.com/v1beta/models", 5_000, 20_000);
         TextractProperties textractProperties = new TextractProperties(10_000, 80.0);
 
         RestClient.Builder builder = RestClient.builder().baseUrl(geminiProperties.baseUrl());
@@ -130,7 +130,7 @@ class GeminiExtractionServiceTest {
     @Test
     void extrairCampos_deveRetornarIndisponivelQuandoChaveDeApiAusente() {
         GeminiProperties semChave = new GeminiProperties("", "gemini-3.6-flash",
-            "https://generativelanguage.googleapis.com/v1beta/models");
+            "https://generativelanguage.googleapis.com/v1beta/models", 5_000, 20_000);
         GeminiExtractionService service = new GeminiExtractionService(
             RestClient.builder().build(), semChave, new TextractProperties(10_000, 80.0), objectMapper);
 
