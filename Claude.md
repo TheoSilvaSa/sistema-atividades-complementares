@@ -12,7 +12,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS e Tailwind CSS.
 - **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V5). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
-- **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
+- **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **Produção:** ainda não publicada. Não há Dockerfile nem Nginx no repositório.
 
 ### Armazenamento (Amazon S3, RNF11)
@@ -35,8 +35,19 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
    - confiança geral < `TEXTRACT_MIN_CONFIDENCE` (80) → `BAIXA_CONFIANCA_OCR`;
    - carga horária nula → `CARGA_HORARIA_NAO_IDENTIFICADA`;
    - similaridade de nome (tokens, sem acentos e conectivos) < 0,5 → `DIVERGENCIA_DADOS_ALUNO`.
-7. Falha do Textract (`SdkException`/timeout de 10 s), erro ou resposta inválida do Gemini, ou chave do Gemini ausente → `TextractExtractionResult.indisponivel()` → `TEXTRACT_INDISPONIVEL`. A aplicação **nunca** deve falhar o envio por indisponibilidade da IA.
+7. Falha do Textract (`SdkException`/timeout de 10 s), Gemini indisponível (ver abaixo), resposta inválida do Gemini ou chave do Gemini ausente → `TextractExtractionResult.indisponivel()` → `TEXTRACT_INDISPONIVEL`. A aplicação **nunca** deve falhar o envio por indisponibilidade da IA.
 8. Categoria de `HORAS_FIXAS` cujo único problema foi carga ausente: assume `horasFixasPorComprovante` e não vai para revisão.
+
+#### Resiliência da chamada ao Gemini (RNF09)
+- O `geminiRestClient` usa o cliente HTTP do JDK (`JdkClientHttpRequestFactory`) com timeout de conexão (`GEMINI_CONNECT_TIMEOUT_MS`, 5 s) e de leitura (`GEMINI_READ_TIMEOUT_MS`, 20 s). Não usar o Apache HttpClient 5 (vem do AWS SDK): ele não tinha timeout de leitura útil e repetia 429/503 sozinho, por fora do nosso controle.
+- **Orçamento total** (`GEMINI_TOTAL_TIMEOUT_MS`, 30 s) somando todas as tentativas e esperas. Cada tentativa dura no máximo `min(timeout de leitura, tempo restante)` e roda numa thread virtual cancelada ao estourar. Não se inicia tentativa com menos de `GEMINI_MIN_ATTEMPT_MS` (2 s) restantes.
+- **Repetem** só 429, 503, 504 (`DEADLINE_EXCEEDED`) e timeout de leitura, até `GEMINI_MAX_ATTEMPTS` (3), com espera crescente a partir de `GEMINI_BACKOFF_INITIAL_MS` (1 s, depois 2 s, 4 s…), respeitando `Retry-After`. 400, 404, demais erros, falha de conexão e JSON inválido desistem na hora.
+- **Modelo reserva** (`GEMINI_FALLBACK_MODEL`): após falha transitória do principal, tenta o reserva na hora; depois alterna com espera. Erro não recuperável do reserva (ex.: 404) o descarta naquela extração; do principal, encerra. Sem a variável, só o principal é usado. No perfil `dev` o padrão é `gemini-3.5-flash-lite`; em `prod` vem só da variável de ambiente.
+- Cada tentativa gera uma linha de log (`Gemini tentativa 2/3 modelo=… resultado=503 duracao=…ms decorrido=…ms`), e a desistência um `WARN` com o motivo (orçamento esgotado, limite de tentativas ou erro não recuperável).
+- Pior caso do envio: ~10 s do Textract + 30 s do Gemini + S3.
+- **Pendências conhecidas:**
+  - a qualidade de extração do modelo reserva ainda precisa ser validada: num teste, o `gemini-3.5-flash-lite` não identificou o nome do aluno em certificados da Udemy;
+  - a chamada à IA ocorre dentro da transação de `CertificadoService.submeter`, segurando uma conexão do pool durante toda a espera. A correção prevista é fazer o upload e a extração antes de abrir a transação.
 
 ### Autenticação e segurança (RF01, RNF06)
 - JWT + Spring Security, RBAC com `ROLE_ALUNO` e `ROLE_COORDENADOR`. Rotas: `/api/aluno/**` só aluno, `/api/coordenacao/**` só coordenador.
@@ -155,7 +166,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 167 testes, todos passando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 183 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
 - Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 52 testes, todos passando.
