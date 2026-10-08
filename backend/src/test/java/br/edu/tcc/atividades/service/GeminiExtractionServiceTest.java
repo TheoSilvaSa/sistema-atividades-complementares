@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -95,6 +96,22 @@ class GeminiExtractionServiceTest {
         assertThat(resultado.dataEvento()).isEqualTo(LocalDate.of(2025, 3, 12));
         assertThat(resultado.confiancaDataEvento()).isEqualByComparingTo("92");
         assertThat(resultado.confiancaOcr()).isEqualByComparingTo("90.67");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"113.5, 113", "2.9, 2", "40, 40"})
+    void extrairCampos_deveTruncarFracoesDeHoraParaBaixo(String cargaLida, int cargaEsperada) {
+        mockServer.expect(requestTo(URI_ESPERADA))
+            .andRespond(withSuccess(respostaGemini(
+                """
+                {"nomeAluno":"Joao da Silva","confiancaNome":90,"cargaHoraria":%s,"confiancaCargaHoraria":90,\
+                "dataEvento":"2025-03-12","confiancaDataEvento":92,"confiancaGeral":90}\
+                """.formatted(cargaLida)), MediaType.APPLICATION_JSON));
+
+        TextractExtractionResult resultado = geminiExtractionService.extrairCampos(TEXTO_BRUTO, "Joao da Silva");
+
+        assertThat(resultado.cargaHorariaDeclarada()).isEqualTo(cargaEsperada);
+        assertThat(resultado.motivoRevisao()).isNull();
     }
 
     @Test

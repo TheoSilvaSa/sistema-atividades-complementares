@@ -1,6 +1,7 @@
 package br.edu.tcc.atividades.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.text.Normalizer;
@@ -57,7 +58,7 @@ public class GeminiExtractionService {
 
         - nomeAluno: nome completo do aluno, participante ou concluinte mencionado no certificado (ou null se nao identificado).
         - confiancaNome: grau de confianca de 0 a 100 sobre o campo nomeAluno.
-        - cargaHoraria: carga horaria total do certificado, em horas, como numero inteiro (ou null se nao identificada).
+        - cargaHoraria: carga horaria total do certificado, em horas, como numero, mantendo as casas decimais escritas no certificado e sem arredondar (ex.: "113,5 horas" -> 113.5) (ou null se nao identificada).
         - confiancaCargaHoraria: grau de confianca de 0 a 100 sobre o campo cargaHoraria.
         - dataEvento: data de emissao ou conclusao do certificado, no formato ISO "YYYY-MM-DD" (ou null se nao identificada).
         - confiancaDataEvento: grau de confianca de 0 a 100 sobre o campo dataEvento.
@@ -77,7 +78,7 @@ public class GeminiExtractionService {
         "properties", Map.ofEntries(
             Map.entry("nomeAluno", Map.of("type", "STRING", "nullable", true)),
             Map.entry("confiancaNome", Map.of("type", "NUMBER")),
-            Map.entry("cargaHoraria", Map.of("type", "INTEGER", "nullable", true)),
+            Map.entry("cargaHoraria", Map.of("type", "NUMBER", "nullable", true)),
             Map.entry("confiancaCargaHoraria", Map.of("type", "NUMBER")),
             Map.entry("dataEvento", Map.of("type", "STRING", "nullable", true)),
             Map.entry("confiancaDataEvento", Map.of("type", "NUMBER")),
@@ -114,15 +115,16 @@ public class GeminiExtractionService {
 
         LocalDate dataEvento = parseData(campos.dataEvento());
         BigDecimal confiancaGeral = Objects.requireNonNullElse(campos.confiancaGeral(), BigDecimal.ZERO);
-        MotivoRevisao motivoRevisao = avaliarGatilhos(confiancaGeral, campos.cargaHoraria(), nomeAlunoEsperado, campos.nomeAluno());
+        Integer cargaHoraria = truncarHoras(campos.cargaHoraria());
+        MotivoRevisao motivoRevisao = avaliarGatilhos(confiancaGeral, cargaHoraria, nomeAlunoEsperado, campos.nomeAluno());
 
-        log.info("Extração Gemini concluída: nomeAluno=[{}]({}%), cargaHoraria={}h({}%), dataEvento={}({}%), confiancaGeral={}%, motivoRevisao={}",
-            campos.nomeAluno(), campos.confiancaNome(), campos.cargaHoraria(), campos.confiancaCargaHoraria(),
+        log.info("Extração Gemini concluída: nomeAluno=[{}]({}%), cargaHoraria={}h (lida {}h)({}%), dataEvento={}({}%), confiancaGeral={}%, motivoRevisao={}",
+            campos.nomeAluno(), campos.confiancaNome(), cargaHoraria, campos.cargaHoraria(), campos.confiancaCargaHoraria(),
             dataEvento, campos.confiancaDataEvento(), confiancaGeral, motivoRevisao);
 
         return new TextractExtractionResult(
             campos.nomeAluno(), campos.confiancaNome(),
-            campos.cargaHoraria(), campos.confiancaCargaHoraria(),
+            cargaHoraria, campos.confiancaCargaHoraria(),
             dataEvento, campos.confiancaDataEvento(),
             confiancaGeral, motivoRevisao);
     }
@@ -280,6 +282,18 @@ public class GeminiExtractionService {
         return primeiro.content().parts().get(0).text();
     }
 
+    private Integer truncarHoras(BigDecimal horas) {
+        if (horas == null) {
+            return null;
+        }
+        try {
+            return horas.setScale(0, RoundingMode.FLOOR).intValueExact();
+        } catch (ArithmeticException ex) {
+            log.debug("Carga horária retornada pelo Gemini fora do intervalo esperado: {}", horas);
+            return null;
+        }
+    }
+
     private LocalDate parseData(String texto) {
         if (texto == null || texto.isBlank()) {
             return null;
@@ -372,7 +386,7 @@ public class GeminiExtractionService {
     record CamposExtraidos(
         String nomeAluno,
         BigDecimal confiancaNome,
-        Integer cargaHoraria,
+        BigDecimal cargaHoraria,
         BigDecimal confiancaCargaHoraria,
         String dataEvento,
         BigDecimal confiancaDataEvento,

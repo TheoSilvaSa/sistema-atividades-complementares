@@ -30,7 +30,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 2. Upload do original para `a-processar/`.
 3. `TextractService.analisarDocumento` (**Façade**): se for PDF, `PdfConversaoService` renderiza **só a 1ª página** em PNG a 200 DPI (o Textract síncrono não aceita PDF multipágina). Em seguida chama `DetectDocumentText` e junta os blocos `LINE` em texto bruto.
 4. `GeminiExtractionService.extrairCampos` (**Adapter**): envia o texto ao Gemini (`generateContent`, resposta JSON validada por `RESPONSE_SCHEMA`) e converte para o record `TextractExtractionResult`.
-5. Campos extraídos: **nome do aluno, data do evento e carga horária**, cada um com seu grau de confiança, mais a confiança geral. **Não** se extrai mais o nome da instituição emissora (coluna removida na V4).
+5. Campos extraídos: **nome do aluno, data do evento e carga horária**, cada um com seu grau de confiança, mais a confiança geral. **Não** se extrai mais o nome da instituição emissora (coluna removida na V4). A carga vem do Gemini como número decimal (`NUMBER` no schema, para ele não arredondar) e é truncada para baixo no `GeminiExtractionService` (113,5 → 113); valor fora da faixa de `Integer` vira nulo.
 6. `avaliarGatilhos`, nesta ordem:
    - confiança geral < `TEXTRACT_MIN_CONFIDENCE` (80) → `BAIXA_CONFIANCA_OCR`;
    - carga horária nula → `CARGA_HORARIA_NAO_IDENTIFICADA`;
@@ -166,7 +166,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 183 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 186 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
 - Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 52 testes, todos passando.
