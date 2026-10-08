@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -134,7 +135,10 @@ public class GeminiExtractionService {
         long inicio = System.nanoTime();
         long prazo = inicio + TimeUnit.MILLISECONDS.toNanos(geminiProperties.totalTimeoutMs());
         int maxTentativas = geminiProperties.maxAttempts();
-        String modelo = geminiProperties.model();
+        String principal = geminiProperties.model();
+        String reserva = StringUtils.hasText(geminiProperties.fallbackModel())
+            && !geminiProperties.fallbackModel().equals(principal) ? geminiProperties.fallbackModel() : null;
+        String modelo = principal;
         long backoffMs = geminiProperties.backoffInitialMs();
         long esperaMs = 0;
 
@@ -161,11 +165,24 @@ public class GeminiExtractionService {
                 log.warn("Gemini tentativa {}/{} modelo={} resultado={} duracao={}ms decorrido={}ms",
                     tentativa, maxTentativas, modelo, falha.rotulo(), decorridoMs(inicioTentativa), decorridoMs(inicio));
                 log.debug("Detalhe da falha na tentativa {} do Gemini", tentativa, ex);
-                if (!falha.retentavel()) {
+                if (!falha.retentavel() && !modelo.equals(reserva)) {
                     return desistir("erro não recuperável (" + falha.rotulo() + ")", tentativa, inicio);
                 }
-                esperaMs = Math.max(backoffMs, falha.retryAfterMs());
-                backoffMs *= 2;
+                if (!falha.retentavel()) {
+                    log.warn("Modelo reserva {} descartado nesta extração após erro não recuperável ({}).",
+                        reserva, falha.rotulo());
+                    reserva = null;
+                }
+
+                if (reserva != null && modelo.equals(principal)) {
+                    modelo = reserva;
+                    esperaMs = 0;
+                } else {
+                    long retryAfterMs = modelo.equals(principal) ? falha.retryAfterMs() : 0;
+                    modelo = principal;
+                    esperaMs = Math.max(backoffMs, retryAfterMs);
+                    backoffMs *= 2;
+                }
             }
         }
         return desistir("limite de tentativas atingido", maxTentativas, inicio);

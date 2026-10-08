@@ -37,6 +37,9 @@ class GeminiExtractionServiceTest {
     private static final String TEXTO_BRUTO = "Certificado de Conclusao\nJoao da Silva\n40 horas\n12/03/2025";
     private static final String URI_ESPERADA =
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=chave-de-teste";
+    private static final String MODELO_RESERVA = "gemini-3.5-flash-lite";
+    private static final String URI_RESERVA =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=chave-de-teste";
 
     private static final String BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
     private static final String JSON_VALIDO = """
@@ -64,7 +67,11 @@ class GeminiExtractionServiceTest {
     }
 
     private GeminiProperties propriedades(String apiKey, long totalTimeoutMs, int maxAttempts) {
-        return new GeminiProperties(apiKey, "gemini-3.6-flash", BASE_URL,
+        return propriedades(apiKey, null, totalTimeoutMs, maxAttempts);
+    }
+
+    private GeminiProperties propriedades(String apiKey, String modeloReserva, long totalTimeoutMs, int maxAttempts) {
+        return new GeminiProperties(apiKey, "gemini-3.6-flash", modeloReserva, BASE_URL,
             5_000, READ_TIMEOUT_MS, totalTimeoutMs, maxAttempts, 10, 50);
     }
 
@@ -234,6 +241,69 @@ class GeminiExtractionServiceTest {
         mockServer.verify();
         assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.TEXTRACT_INDISPONIVEL);
         assertThat(decorridoMs(inicio)).isLessThan(500);
+    }
+
+    @Test
+    void extrairCampos_deveUsarModeloReservaQuandoPrincipalResponde503() {
+        GeminiExtractionService service = criarServico(propriedades("chave-de-teste", MODELO_RESERVA, 2_000, 3));
+        mockServer.expect(requestTo(URI_ESPERADA)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(URI_RESERVA)).andRespond(respostaValida());
+
+        TextractExtractionResult resultado = service.extrairCampos(TEXTO_BRUTO, "Joao da Silva");
+
+        mockServer.verify();
+        assertThat(resultado.motivoRevisao()).isNull();
+        assertThat(resultado.cargaHorariaDeclarada()).isEqualTo(40);
+    }
+
+    @Test
+    void extrairCampos_deveUsarModeloReservaQuandoPrincipalEstouraOTimeout() {
+        GeminiExtractionService service = criarServico(propriedades("chave-de-teste", MODELO_RESERVA, 2_000, 3));
+        AtomicInteger requisicoes = new AtomicInteger();
+        mockServer.expect(requestTo(URI_ESPERADA)).andRespond(comDemora(requisicoes, respostaValida()));
+        mockServer.expect(requestTo(URI_RESERVA)).andRespond(respostaValida());
+
+        TextractExtractionResult resultado = service.extrairCampos(TEXTO_BRUTO, "Joao da Silva");
+
+        mockServer.verify();
+        assertThat(resultado.motivoRevisao()).isNull();
+    }
+
+    @Test
+    void extrairCampos_deveAlternarEntreModelosAteOLimiteDeTentativas() {
+        GeminiExtractionService service = criarServico(propriedades("chave-de-teste", MODELO_RESERVA, 2_000, 3));
+        mockServer.expect(requestTo(URI_ESPERADA)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(URI_RESERVA)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        mockServer.expect(requestTo(URI_ESPERADA)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        TextractExtractionResult resultado = service.extrairCampos(TEXTO_BRUTO, null);
+
+        mockServer.verify();
+        assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.TEXTRACT_INDISPONIVEL);
+    }
+
+    @Test
+    void extrairCampos_deveDescartarModeloReservaInexistenteEVoltarAoPrincipal() {
+        GeminiExtractionService service = criarServico(propriedades("chave-de-teste", MODELO_RESERVA, 2_000, 3));
+        mockServer.expect(requestTo(URI_ESPERADA)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(URI_RESERVA)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        mockServer.expect(requestTo(URI_ESPERADA)).andRespond(respostaValida());
+
+        TextractExtractionResult resultado = service.extrairCampos(TEXTO_BRUTO, "Joao da Silva");
+
+        mockServer.verify();
+        assertThat(resultado.motivoRevisao()).isNull();
+    }
+
+    @Test
+    void extrairCampos_naoDeveUsarModeloReservaQuandoPrincipalResponde404() {
+        GeminiExtractionService service = criarServico(propriedades("chave-de-teste", MODELO_RESERVA, 2_000, 3));
+        mockServer.expect(ExpectedCount.once(), requestTo(URI_ESPERADA)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        TextractExtractionResult resultado = service.extrairCampos(TEXTO_BRUTO, null);
+
+        mockServer.verify();
+        assertThat(resultado.motivoRevisao()).isEqualTo(MotivoRevisao.TEXTRACT_INDISPONIVEL);
     }
 
     @Test

@@ -12,3 +12,7 @@ logging:
   level:
     br.edu.tcc.atividades: DEBUG
     org.hibernate.SQL: DEBUG
+
+app:
+  gemini:
+    fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-3.5-flash-lite}
