@@ -26,7 +26,6 @@ app:
     bucket-name: ${S3_BUCKET_NAME:tcc-dev-theo-2026}
     prefix-a-processar: a-processar/
     prefix-processados: processados/
-    prefix-resultados: resultados/
     presigned-url-expiration-seconds: ${S3_PRESIGNED_URL_EXPIRATION_SECONDS:300}
   textract:
     timeout-ms: ${TEXTRACT_TIMEOUT_MS:10000}
