@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
-import { ExtratoService } from '../../../core/services/extrato.service';
+import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
 import { TriagemService } from '../../../core/services/triagem.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
@@ -32,15 +32,26 @@ import { CategoriaSelectComponent } from '../../../shared/components/categoria-s
           }
         </div>
         <div class="flex items-center gap-4">
-          <button
-            type="button"
-            data-testid="extrato-aluno"
-            class="rounded-lg border border-blue-600 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
-            [disabled]="baixandoExtrato()"
-            (click)="baixarExtratoDoAluno(d.alunoId)"
-          >
-            {{ baixandoExtrato() ? 'Gerando extrato…' : 'Extrato do aluno' }}
-          </button>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              data-testid="extrato-aluno"
+              class="rounded-lg border border-blue-600 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+              [disabled]="baixandoExtrato() !== null"
+              (click)="baixarExtratoDoAluno(d.alunoId, 'pdf')"
+            >
+              {{ baixandoExtrato() === 'pdf' ? 'Gerando…' : 'Extrato PDF' }}
+            </button>
+            <button
+              type="button"
+              data-testid="extrato-aluno-csv"
+              class="rounded-lg border border-blue-600 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+              [disabled]="baixandoExtrato() !== null"
+              (click)="baixarExtratoDoAluno(d.alunoId, 'csv')"
+            >
+              {{ baixandoExtrato() === 'csv' ? 'Gerando…' : 'Extrato CSV' }}
+            </button>
+          </div>
           <button type="button" class="text-sm text-blue-600 hover:underline" (click)="voltar()">← Voltar para a fila</button>
         </div>
       </div>
@@ -214,7 +225,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly simulando = signal(false);
   protected readonly processando = signal(false);
   protected readonly sugestao = signal<SugestaoAproveitamentoResponse | null>(null);
-  protected readonly baixandoExtrato = signal(false);
+  protected readonly baixandoExtrato = signal<FormatoExtrato | null>(null);
 
   protected readonly somenteLeitura = computed(() => {
     const status = this.dados()?.status;
@@ -272,10 +283,14 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
     this.simulacaoEmAndamento?.unsubscribe();
   }
 
-  baixarExtratoDoAluno(alunoId: number): void {
-    this.baixandoExtrato.set(true);
-    const concluir = () => this.baixandoExtrato.set(false);
-    this.extratoService.baixarExtratoDoAluno(alunoId).subscribe({ complete: concluir, error: concluir });
+  baixarExtratoDoAluno(alunoId: number, formato: FormatoExtrato): void {
+    this.baixandoExtrato.set(formato);
+    const concluir = () => this.baixandoExtrato.set(null);
+    const download =
+      formato === 'pdf'
+        ? this.extratoService.baixarExtratoDoAluno(alunoId)
+        : this.extratoService.baixarExtratoDoAlunoCsv(alunoId);
+    download.subscribe({ complete: concluir, error: concluir });
   }
 
   documentoUrlSeguro(): SafeResourceUrl {

@@ -42,7 +42,7 @@ describe('SplitScreenComponent', () => {
     triagemService.splitScreen.and.returnValue(of(DADOS));
     const categoriaService = jasmine.createSpyObj<CategoriaService>('CategoriaService', ['listarAtivas']);
     categoriaService.listarAtivas.and.returnValue(of([]));
-    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno']);
+    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno', 'baixarExtratoDoAlunoCsv']);
 
     TestBed.configureTestingModule({
       imports: [SplitScreenComponent],
@@ -59,8 +59,8 @@ describe('SplitScreenComponent', () => {
     fixture.detectChanges();
   });
 
-  function botao(): HTMLButtonElement {
-    return fixture.debugElement.query(By.css('[data-testid="extrato-aluno"]')).nativeElement;
+  function botao(testId = 'extrato-aluno'): HTMLButtonElement {
+    return fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).nativeElement;
   }
 
   it('baixa o extrato do aluno do protocolo pelo atalho da auditoria', () => {
@@ -72,12 +72,33 @@ describe('SplitScreenComponent', () => {
 
     expect(extratoService.baixarExtratoDoAluno).toHaveBeenCalledOnceWith(DADOS.alunoId);
     expect(botao().disabled).toBeTrue();
-    expect(botao().textContent?.trim()).toBe('Gerando extrato…');
+    expect(botao().textContent?.trim()).toBe('Gerando…');
 
     download.complete();
     fixture.detectChanges();
 
     expect(botao().disabled).toBeFalse();
-    expect(botao().textContent?.trim()).toBe('Extrato do aluno');
+    expect(botao().textContent?.trim()).toBe('Extrato PDF');
+  });
+
+  it('baixa o extrato CSV do aluno do protocolo e bloqueia os dois botões até terminar', () => {
+    const download = new Subject<void>();
+    extratoService.baixarExtratoDoAlunoCsv.and.returnValue(download);
+
+    botao('extrato-aluno-csv').click();
+    fixture.detectChanges();
+
+    expect(extratoService.baixarExtratoDoAlunoCsv).toHaveBeenCalledOnceWith(DADOS.alunoId);
+    expect(extratoService.baixarExtratoDoAluno).not.toHaveBeenCalled();
+    expect(botao('extrato-aluno-csv').textContent?.trim()).toBe('Gerando…');
+    expect(botao('extrato-aluno-csv').disabled).toBeTrue();
+    expect(botao().disabled).toBeTrue();
+
+    download.error(new Error('falhou'));
+    fixture.detectChanges();
+
+    expect(botao('extrato-aluno-csv').disabled).toBeFalse();
+    expect(botao('extrato-aluno-csv').textContent?.trim()).toBe('Extrato CSV');
+    expect(botao().disabled).toBeFalse();
   });
 });

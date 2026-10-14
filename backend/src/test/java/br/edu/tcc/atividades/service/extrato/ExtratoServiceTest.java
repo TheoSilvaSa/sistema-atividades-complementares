@@ -3,6 +3,7 @@ package br.edu.tcc.atividades.service.extrato;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -47,6 +48,9 @@ class ExtratoServiceTest {
     @Mock
     private ExtratoPdfGenerator extratoPdfGenerator;
 
+    @Mock
+    private ExtratoCsvGenerator extratoCsvGenerator;
+
     private ExtratoService extratoService;
     private CategoriaAtividade categoriaExtensao;
     private Usuario coordenador;
@@ -54,7 +58,7 @@ class ExtratoServiceTest {
     @BeforeEach
     void setUp() {
         extratoService = new ExtratoService(usuarioRepository, protocoloRepository, extratoPdfGenerator,
-            Clock.fixed(AGORA, FUSO));
+            extratoCsvGenerator, Clock.fixed(AGORA, FUSO));
         categoriaExtensao = CategoriaAtividade.builder().id(10L).nome("Projeto de extensão")
             .eixoAcademico(EixoAcademico.EXTENSAO).tetoHoras(80).build();
         coordenador = Usuario.builder().id(99L).nome("Coordenadora Maria").role(Role.ROLE_COORDENADOR).build();
@@ -99,6 +103,8 @@ class ExtratoServiceTest {
         assertThat(aprovado.dataEnvio()).isEqualTo(LocalDateTime.of(2026, 3, 9, 23, 0));
         assertThat(aprovado.horasAproveitadas()).isEqualByComparingTo("40");
         assertThat(aprovado.avaliadorNome()).isEqualTo("Coordenadora Maria");
+        assertThat(aprovado.categoriaNome()).isEqualTo("Projeto de extensão");
+        assertThat(aprovado.eixo()).isEqualTo(EixoAcademico.EXTENSAO);
         ExtratoAluno.Certificado rejeitado = extrato.certificados().get(1);
         assertThat(rejeitado.horasAproveitadas()).isNull();
         assertThat(rejeitado.justificativa()).isEqualTo("Certificado ilegível");
@@ -192,6 +198,55 @@ class ExtratoServiceTest {
         when(usuarioRepository.findByEmail("x@teste.com")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> extratoService.exportarPdfDoAluno("x@teste.com"))
+            .isInstanceOf(RecursoNaoEncontradoException.class);
+    }
+
+    @Test
+    void exportarCsv_deveGerarCsvComMesmoPadraoDeNomeDoPdf() {
+        Usuario aluno = aluno(1L, "Aluno", "2024/001 A", 200);
+        prepararAlunoSemProtocolos(aluno);
+        when(extratoCsvGenerator.gerar(any())).thenReturn(new byte[] {4, 5});
+
+        ArquivoGerado arquivo = extratoService.exportarCsv(1L);
+
+        assertThat(arquivo.nomeArquivo()).isEqualTo("extrato-2024001A-20261006.csv");
+        assertThat(arquivo.conteudo()).containsExactly(4, 5);
+        verifyNoInteractions(extratoPdfGenerator);
+    }
+
+    @Test
+    void exportarCsv_deveUsarOIdQuandoAlunoNaoTemMatricula() {
+        Usuario aluno = aluno(7L, "Aluno", null, 200);
+        prepararAlunoSemProtocolos(aluno);
+        when(extratoCsvGenerator.gerar(any())).thenReturn(new byte[0]);
+
+        assertThat(extratoService.exportarCsv(7L).nomeArquivo()).isEqualTo("extrato-aluno-7-20261006.csv");
+    }
+
+    @Test
+    void exportarCsv_deveLancarNaoEncontradoParaIdQueNaoEDeAluno() {
+        when(usuarioRepository.findAlunoComCursoById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> extratoService.exportarCsv(99L))
+            .isInstanceOf(RecursoNaoEncontradoException.class);
+    }
+
+    @Test
+    void exportarCsvDoAluno_deveGerarOExtratoDoAlunoDoEmail() {
+        Usuario aluno = aluno(3L, "Aluno", "2024003", 200);
+        when(usuarioRepository.findByEmail("aluno@teste.com")).thenReturn(Optional.of(aluno));
+        prepararAlunoSemProtocolos(aluno);
+        when(extratoCsvGenerator.gerar(any())).thenReturn(new byte[0]);
+
+        assertThat(extratoService.exportarCsvDoAluno("aluno@teste.com").nomeArquivo())
+            .isEqualTo("extrato-2024003-20261006.csv");
+    }
+
+    @Test
+    void exportarCsvDoAluno_deveLancarNaoEncontradoParaEmailDesconhecido() {
+        when(usuarioRepository.findByEmail("x@teste.com")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> extratoService.exportarCsvDoAluno("x@teste.com"))
             .isInstanceOf(RecursoNaoEncontradoException.class);
     }
 

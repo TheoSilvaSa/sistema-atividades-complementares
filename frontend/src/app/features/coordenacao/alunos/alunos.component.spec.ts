@@ -50,7 +50,7 @@ describe('AlunosComponent', () => {
   beforeEach(() => {
     alunosService = jasmine.createSpyObj<AlunosCoordenacaoService>('AlunosCoordenacaoService', ['listar']);
     alunosService.listar.and.returnValue(of(pagina([APTA, SEM_CURSO], 0, 2)));
-    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno']);
+    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno', 'baixarExtratoDoAlunoCsv']);
 
     TestBed.configureTestingModule({
       imports: [AlunosComponent],
@@ -131,7 +131,32 @@ describe('AlunosComponent', () => {
     fixture.detectChanges();
 
     expect(botao().disabled).toBeFalse();
-    expect(botao().textContent?.trim()).toBe('Baixar extrato');
+    expect(botao().textContent?.trim()).toBe('Extrato PDF');
+  });
+
+  it('baixa o extrato CSV do aluno da linha e bloqueia só os botões dessa linha', () => {
+    const download = new Subject<void>();
+    extratoService.baixarExtratoDoAlunoCsv.and.returnValue(download);
+    const botaoCsv = () => elementos('baixar-extrato-csv')[0] as HTMLButtonElement;
+    const botaoPdf = () => elementos('baixar-extrato')[0] as HTMLButtonElement;
+
+    botaoCsv().click();
+    fixture.detectChanges();
+
+    expect(extratoService.baixarExtratoDoAlunoCsv).toHaveBeenCalledOnceWith(APTA.id);
+    expect(extratoService.baixarExtratoDoAluno).not.toHaveBeenCalled();
+    expect(botaoCsv().disabled).toBeTrue();
+    expect(botaoCsv().textContent?.trim()).toBe('Gerando…');
+    expect(botaoPdf().disabled).toBeTrue();
+    expect(botaoPdf().textContent?.trim()).toBe('Extrato PDF');
+    expect((elementos('baixar-extrato-csv')[1] as HTMLButtonElement).disabled).toBeFalse();
+
+    download.complete();
+    fixture.detectChanges();
+
+    expect(botaoCsv().disabled).toBeFalse();
+    expect(botaoCsv().textContent?.trim()).toBe('Extrato CSV');
+    expect(botaoPdf().disabled).toBeFalse();
   });
 
   it('libera o botão quando o download falha', () => {

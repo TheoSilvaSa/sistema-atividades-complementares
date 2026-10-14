@@ -15,7 +15,7 @@ describe('DashboardAlunoComponent', () => {
     dashboardService.dashboardAluno.and.returnValue(
       of({ cargaHorariaComplementarExigida: 200, totalHorasAproveitadas: 50, percentualConcluido: 25, distribuicaoPorCategoria: [] }),
     );
-    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarMeuExtrato']);
+    extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarMeuExtrato', 'baixarMeuExtratoCsv']);
 
     TestBed.configureTestingModule({
       imports: [DashboardAlunoComponent],
@@ -28,8 +28,8 @@ describe('DashboardAlunoComponent', () => {
     fixture.detectChanges();
   });
 
-  function botao(): HTMLButtonElement {
-    return fixture.debugElement.query(By.css('[data-testid="baixar-meu-extrato"]')).nativeElement;
+  function botao(testId = 'baixar-meu-extrato'): HTMLButtonElement {
+    return fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).nativeElement;
   }
 
   it('baixa o próprio extrato e bloqueia o botão até o download terminar', () => {
@@ -41,13 +41,35 @@ describe('DashboardAlunoComponent', () => {
 
     expect(extratoService.baixarMeuExtrato).toHaveBeenCalledTimes(1);
     expect(botao().disabled).toBeTrue();
-    expect(botao().textContent?.trim()).toBe('Gerando extrato…');
+    expect(botao().textContent?.trim()).toBe('Gerando…');
 
     download.complete();
     fixture.detectChanges();
 
     expect(botao().disabled).toBeFalse();
-    expect(botao().textContent?.trim()).toBe('Baixar meu extrato');
+    expect(botao().textContent?.trim()).toBe('Extrato PDF');
+  });
+
+  it('baixa o próprio extrato em CSV e bloqueia os dois botões até o download terminar', () => {
+    const download = new Subject<void>();
+    extratoService.baixarMeuExtratoCsv.and.returnValue(download);
+
+    botao('baixar-meu-extrato-csv').click();
+    fixture.detectChanges();
+
+    expect(extratoService.baixarMeuExtratoCsv).toHaveBeenCalledTimes(1);
+    expect(extratoService.baixarMeuExtrato).not.toHaveBeenCalled();
+    expect(botao('baixar-meu-extrato-csv').textContent?.trim()).toBe('Gerando…');
+    expect(botao('baixar-meu-extrato-csv').disabled).toBeTrue();
+    expect(botao().disabled).toBeTrue();
+    expect(botao().textContent?.trim()).toBe('Extrato PDF');
+
+    download.complete();
+    fixture.detectChanges();
+
+    expect(botao('baixar-meu-extrato-csv').disabled).toBeFalse();
+    expect(botao('baixar-meu-extrato-csv').textContent?.trim()).toBe('Extrato CSV');
+    expect(botao().disabled).toBeFalse();
   });
 
   it('libera o botão quando o download falha', () => {

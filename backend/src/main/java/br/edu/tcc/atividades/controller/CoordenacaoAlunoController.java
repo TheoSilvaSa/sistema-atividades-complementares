@@ -36,4 +36,9 @@ public class CoordenacaoAlunoController {
     public ResponseEntity<byte[]> extrato(@PathVariable Long alunoId) {
         return RespostaArquivo.pdf(extratoService.exportarPdf(alunoId));
     }
+
+    @GetMapping("/{alunoId}/extrato/csv")
+    public ResponseEntity<byte[]> extratoCsv(@PathVariable Long alunoId) {
+        return RespostaArquivo.csv(extratoService.exportarCsv(alunoId));
+    }
 }

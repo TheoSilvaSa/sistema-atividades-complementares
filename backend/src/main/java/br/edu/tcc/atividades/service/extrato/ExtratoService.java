@@ -8,6 +8,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,21 +33,40 @@ public class ExtratoService {
     private final UsuarioRepository usuarioRepository;
     private final ProtocoloRepository protocoloRepository;
     private final ExtratoPdfGenerator extratoPdfGenerator;
+    private final ExtratoCsvGenerator extratoCsvGenerator;
     private final Clock clock;
 
     @Transactional(readOnly = true)
     public ArquivoGerado exportarPdf(Long alunoId) {
-        Usuario aluno = usuarioRepository.findAlunoComCursoById(alunoId)
-            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: id=" + alunoId));
-        ExtratoAluno extrato = montar(aluno);
-        return new ArquivoGerado(nomeArquivo(aluno, extrato.emitidoEm()), extratoPdfGenerator.gerar(extrato));
+        return exportar(alunoId, extratoPdfGenerator::gerar, "pdf");
     }
 
     @Transactional(readOnly = true)
     public ArquivoGerado exportarPdfDoAluno(String emailAluno) {
-        Usuario aluno = usuarioRepository.findByEmail(emailAluno)
-            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: " + emailAluno));
-        return exportarPdf(aluno.getId());
+        return exportarPdf(idDoAluno(emailAluno));
+    }
+
+    @Transactional(readOnly = true)
+    public ArquivoGerado exportarCsv(Long alunoId) {
+        return exportar(alunoId, extratoCsvGenerator::gerar, "csv");
+    }
+
+    @Transactional(readOnly = true)
+    public ArquivoGerado exportarCsvDoAluno(String emailAluno) {
+        return exportarCsv(idDoAluno(emailAluno));
+    }
+
+    private ArquivoGerado exportar(Long alunoId, Function<ExtratoAluno, byte[]> gerador, String extensao) {
+        Usuario aluno = usuarioRepository.findAlunoComCursoById(alunoId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: id=" + alunoId));
+        ExtratoAluno extrato = montar(aluno);
+        return new ArquivoGerado(nomeArquivo(aluno, extrato.emitidoEm(), extensao), gerador.apply(extrato));
+    }
+
+    private Long idDoAluno(String emailAluno) {
+        return usuarioRepository.findByEmail(emailAluno)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: " + emailAluno))
+            .getId();
     }
 
     ExtratoAluno montar(Usuario aluno) {
@@ -103,16 +123,17 @@ public class ExtratoService {
         return new ExtratoAluno.Certificado(
             LocalDateTime.ofInstant(protocolo.getDataEnvio(), clock.getZone()),
             protocolo.getCategoria().getNome(),
+            protocolo.getCategoria().getEixoAcademico(),
             protocolo.getStatus(),
             horasAproveitadas,
             protocolo.getAvaliadoPor() != null ? protocolo.getAvaliadoPor().getNome() : null,
             protocolo.getJustificativaDecisao());
     }
 
-    private static String nomeArquivo(Usuario aluno, LocalDateTime emitidoEm) {
+    private static String nomeArquivo(Usuario aluno, LocalDateTime emitidoEm, String extensao) {
         String matricula = aluno.getMatricula() != null ? aluno.getMatricula().replaceAll("[^A-Za-z0-9_-]", "") : "";
         String identificador = StringUtils.hasText(matricula) ? matricula : "aluno-" + aluno.getId();
-        return "extrato-" + identificador + "-" + emitidoEm.format(DateTimeFormatter.BASIC_ISO_DATE) + ".pdf";
+        return "extrato-" + identificador + "-" + emitidoEm.format(DateTimeFormatter.BASIC_ISO_DATE) + "." + extensao;
     }
 
     private static BigDecimal truncar(BigDecimal valor) {

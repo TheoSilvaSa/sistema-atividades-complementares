@@ -7,7 +7,7 @@ import { AlunoResumoResponse } from '../../../core/models/dto';
 import { SituacaoAluno } from '../../../core/models/enums';
 import { Page } from '../../../core/models/page';
 import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
-import { ExtratoService } from '../../../core/services/extrato.service';
+import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
 
 export const TAMANHO_PAGINA_ALUNOS = 10;
 
@@ -89,16 +89,27 @@ export const TAMANHO_PAGINA_ALUNOS = 10;
                       {{ aluno.situacao === SituacaoAluno.APTO ? 'Apto' : 'Pendente' }}
                     </span>
                   </td>
-                  <td class="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      data-testid="baixar-extrato"
-                      class="rounded-lg border border-blue-600 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
-                      [disabled]="baixando().has(aluno.id)"
-                      (click)="baixarExtrato(aluno)"
-                    >
-                      {{ baixando().has(aluno.id) ? 'Gerando…' : 'Baixar extrato' }}
-                    </button>
+                  <td class="px-4 py-3">
+                    <div class="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        data-testid="baixar-extrato"
+                        class="whitespace-nowrap rounded-lg border border-blue-600 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+                        [disabled]="baixando().has(aluno.id)"
+                        (click)="baixarExtrato(aluno, 'pdf')"
+                      >
+                        {{ baixando().get(aluno.id) === 'pdf' ? 'Gerando…' : 'Extrato PDF' }}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="baixar-extrato-csv"
+                        class="whitespace-nowrap rounded-lg border border-blue-600 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+                        [disabled]="baixando().has(aluno.id)"
+                        (click)="baixarExtrato(aluno, 'csv')"
+                      >
+                        {{ baixando().get(aluno.id) === 'csv' ? 'Gerando…' : 'Extrato CSV' }}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               }
@@ -139,7 +150,7 @@ export class AlunosComponent implements OnInit, OnDestroy {
   protected readonly SituacaoAluno = SituacaoAluno;
   protected readonly pagina = signal<Page<AlunoResumoResponse> | null>(null);
   protected readonly carregando = signal(true);
-  protected readonly baixando = signal<ReadonlySet<number>>(new Set());
+  protected readonly baixando = signal<ReadonlyMap<number, FormatoExtrato>>(new Map());
   protected termoBusca = '';
   protected situacaoFiltro: SituacaoAluno | undefined;
   private paginaAtual = 0;
@@ -184,15 +195,19 @@ export class AlunosComponent implements OnInit, OnDestroy {
     return Math.min((aluno.horasAprovadas / aluno.cargaHorariaExigida) * 100, 100);
   }
 
-  baixarExtrato(aluno: AlunoResumoResponse): void {
-    this.baixando.update((ids) => new Set(ids).add(aluno.id));
+  baixarExtrato(aluno: AlunoResumoResponse, formato: FormatoExtrato): void {
+    this.baixando.update((emAndamento) => new Map(emAndamento).set(aluno.id, formato));
     const concluir = () =>
-      this.baixando.update((ids) => {
-        const restantes = new Set(ids);
+      this.baixando.update((emAndamento) => {
+        const restantes = new Map(emAndamento);
         restantes.delete(aluno.id);
         return restantes;
       });
-    this.extratoService.baixarExtratoDoAluno(aluno.id).subscribe({ complete: concluir, error: concluir });
+    const download =
+      formato === 'pdf'
+        ? this.extratoService.baixarExtratoDoAluno(aluno.id)
+        : this.extratoService.baixarExtratoDoAlunoCsv(aluno.id);
+    download.subscribe({ complete: concluir, error: concluir });
   }
 
   private carregar(): void {

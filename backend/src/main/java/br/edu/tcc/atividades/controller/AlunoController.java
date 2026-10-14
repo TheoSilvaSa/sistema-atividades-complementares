@@ -67,4 +67,9 @@ public class AlunoController {
     public ResponseEntity<byte[]> extrato(Authentication authentication) {
         return RespostaArquivo.pdf(extratoService.exportarPdfDoAluno(authentication.getName()));
     }
+
+    @GetMapping("/extrato/csv")
+    public ResponseEntity<byte[]> extratoCsv(Authentication authentication) {
+        return RespostaArquivo.csv(extratoService.exportarCsvDoAluno(authentication.getName()));
+    }
 }
