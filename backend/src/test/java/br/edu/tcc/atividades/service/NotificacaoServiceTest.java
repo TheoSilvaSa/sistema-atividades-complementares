@@ -61,9 +61,9 @@ class NotificacaoServiceTest {
         assertThat(salva.getUsuario()).isSameAs(aluno);
         assertThat(salva.getProtocolo()).isSameAs(protocolo);
         assertThat(salva.getTipo()).isEqualTo(TipoNotificacao.REVISAO_NECESSARIA);
-        assertThat(salva.getTitulo()).isEqualTo("Certificado em análise manual");
+        assertThat(salva.getTitulo()).isEqualTo("Certificado em análise");
         assertThat(salva.getMensagem())
-            .isEqualTo("Seu certificado da categoria Monitoria será analisado manualmente pela coordenação.");
+            .isEqualTo("Seu certificado da categoria Monitoria está em análise pela coordenação.");
         assertThat(salva.isLida()).isFalse();
     }
 
