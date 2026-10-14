@@ -5,7 +5,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { CertificadoService } from '../../../core/services/certificado.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { ProtocoloResponse } from '../../../core/models/dto';
-import { motivoRevisaoLabel, statusBadgeClass, statusLabel } from '../../../shared/utils/status.util';
+import { mensagemRevisaoAluno, statusAlunoBadgeClass, statusAlunoLabel } from '../../../shared/utils/status.util';
 
 @Component({
   selector: 'app-historico',
@@ -34,8 +34,12 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel } from '../../../shar
                 <button type="button" class="text-xs text-blue-600 hover:underline" (click)="abrirDocumento(protocolo)">
                   Ver comprovante
                 </button>
-                <span class="rounded-full px-3 py-1 text-xs font-semibold" [class]="statusBadgeClass(protocolo.status)">
-                  {{ statusLabel(protocolo.status) }}
+                <span
+                  class="rounded-full px-3 py-1 text-xs font-semibold"
+                  [class]="statusAlunoBadgeClass(protocolo.status)"
+                  data-testid="status-protocolo"
+                >
+                  {{ statusAlunoLabel(protocolo.status) }}
                 </span>
               </div>
             </div>
@@ -49,9 +53,9 @@ import { motivoRevisaoLabel, statusBadgeClass, statusLabel } from '../../../shar
               }
             </div>
 
-            @if (protocolo.motivoRevisao) {
-              <p class="mt-3 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-700">
-                Motivo da revisão: {{ motivoRevisaoLabel(protocolo.motivoRevisao) }}
+            @if (mensagemRevisaoAluno(protocolo.status, protocolo.motivoRevisao); as mensagem) {
+              <p class="mt-3 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-700" data-testid="mensagem-revisao">
+                {{ mensagem }}
               </p>
             }
 
@@ -117,9 +121,9 @@ export class HistoricoComponent implements OnInit {
   protected readonly protocoloSelecionado = signal<ProtocoloResponse | null>(null);
   protected readonly documentoUrl = signal<string | null>(null);
 
-  protected readonly statusLabel = statusLabel;
-  protected readonly statusBadgeClass = statusBadgeClass;
-  protected readonly motivoRevisaoLabel = motivoRevisaoLabel;
+  protected readonly statusAlunoLabel = statusAlunoLabel;
+  protected readonly statusAlunoBadgeClass = statusAlunoBadgeClass;
+  protected readonly mensagemRevisaoAluno = mensagemRevisaoAluno;
 
   private readonly certificadoService = inject(CertificadoService);
   private readonly notification = inject(NotificationService);
