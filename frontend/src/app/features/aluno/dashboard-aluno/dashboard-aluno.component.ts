@@ -2,7 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 
 import { DashboardService } from '../../../core/services/dashboard.service';
-import { ExtratoService } from '../../../core/services/extrato.service';
+import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
 import { DashboardAlunoResponse } from '../../../core/models/dto';
 
 @Component({
@@ -15,15 +15,26 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
         <h1 class="mb-1 text-xl font-semibold text-slate-800">Meu Progresso</h1>
         <p class="text-sm text-slate-500">Acompanhe suas horas de atividades complementares validadas.</p>
       </div>
-      <button
-        type="button"
-        data-testid="baixar-meu-extrato"
-        class="rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
-        [disabled]="baixandoExtrato()"
-        (click)="baixarMeuExtrato()"
-      >
-        {{ baixandoExtrato() ? 'Gerando extrato…' : 'Baixar meu extrato' }}
-      </button>
+      <div class="flex gap-2">
+        <button
+          type="button"
+          data-testid="baixar-meu-extrato"
+          class="rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+          [disabled]="baixandoExtrato() !== null"
+          (click)="baixarMeuExtrato('pdf')"
+        >
+          {{ baixandoExtrato() === 'pdf' ? 'Gerando…' : 'Extrato PDF' }}
+        </button>
+        <button
+          type="button"
+          data-testid="baixar-meu-extrato-csv"
+          class="rounded-lg border border-blue-600 px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
+          [disabled]="baixandoExtrato() !== null"
+          (click)="baixarMeuExtrato('csv')"
+        >
+          {{ baixandoExtrato() === 'csv' ? 'Gerando…' : 'Extrato CSV' }}
+        </button>
+      </div>
     </div>
 
     @if (dashboard(); as d) {
@@ -75,7 +86,7 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
 export class DashboardAlunoComponent implements OnInit {
   protected readonly dashboard = signal<DashboardAlunoResponse | null>(null);
   protected readonly carregando = signal(true);
-  protected readonly baixandoExtrato = signal(false);
+  protected readonly baixandoExtrato = signal<FormatoExtrato | null>(null);
 
   protected readonly percentualLimitado = computed(() => {
     const d = this.dashboard();
@@ -98,10 +109,11 @@ export class DashboardAlunoComponent implements OnInit {
     });
   }
 
-  baixarMeuExtrato(): void {
-    this.baixandoExtrato.set(true);
-    const concluir = () => this.baixandoExtrato.set(false);
-    this.extratoService.baixarMeuExtrato().subscribe({ complete: concluir, error: concluir });
+  baixarMeuExtrato(formato: FormatoExtrato): void {
+    this.baixandoExtrato.set(formato);
+    const concluir = () => this.baixandoExtrato.set(null);
+    const download = formato === 'pdf' ? this.extratoService.baixarMeuExtrato() : this.extratoService.baixarMeuExtratoCsv();
+    download.subscribe({ complete: concluir, error: concluir });
   }
 
   protected larguraProporcionalAoTeto(horasAproveitadas: number, tetoHoras: number): number {
