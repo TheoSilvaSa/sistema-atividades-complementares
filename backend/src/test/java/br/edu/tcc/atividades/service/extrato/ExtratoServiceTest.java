@@ -99,6 +99,8 @@ class ExtratoServiceTest {
         assertThat(aprovado.dataEnvio()).isEqualTo(LocalDateTime.of(2026, 3, 9, 23, 0));
         assertThat(aprovado.horasAproveitadas()).isEqualByComparingTo("40");
         assertThat(aprovado.avaliadorNome()).isEqualTo("Coordenadora Maria");
+        assertThat(aprovado.categoriaNome()).isEqualTo("Projeto de extensão");
+        assertThat(aprovado.eixo()).isEqualTo(EixoAcademico.EXTENSAO);
         ExtratoAluno.Certificado rejeitado = extrato.certificados().get(1);
         assertThat(rejeitado.horasAproveitadas()).isNull();
         assertThat(rejeitado.justificativa()).isEqualTo("Certificado ilegível");

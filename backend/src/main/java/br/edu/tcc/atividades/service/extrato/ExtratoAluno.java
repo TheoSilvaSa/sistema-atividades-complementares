@@ -32,6 +32,7 @@ public record ExtratoAluno(
     public record Certificado(
         LocalDateTime dataEnvio,
         String categoriaNome,
+        EixoAcademico eixo,
         StatusProtocolo status,
         BigDecimal horasAproveitadas,
         String avaliadorNome,

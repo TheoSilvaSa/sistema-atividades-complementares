@@ -103,6 +103,7 @@ public class ExtratoService {
         return new ExtratoAluno.Certificado(
             LocalDateTime.ofInstant(protocolo.getDataEnvio(), clock.getZone()),
             protocolo.getCategoria().getNome(),
+            protocolo.getCategoria().getEixoAcademico(),
             protocolo.getStatus(),
             horasAproveitadas,
             protocolo.getAvaliadoPor() != null ? protocolo.getAvaliadoPor().getNome() : null,

@@ -1,5 +1,7 @@
 package br.edu.tcc.atividades.service.extrato;
 
+import static br.edu.tcc.atividades.service.extrato.RotulosExtrato.rotulo;
+
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -29,10 +31,6 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfPageEventHelper;
 import com.lowagie.text.pdf.PdfTemplate;
 import com.lowagie.text.pdf.PdfWriter;
-
-import br.edu.tcc.atividades.domain.enums.EixoAcademico;
-import br.edu.tcc.atividades.domain.enums.SituacaoAluno;
-import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 
 @Component
 public class ExtratoPdfGenerator {
@@ -214,32 +212,6 @@ public class ExtratoPdfGenerator {
 
     private static String textoOuVazio(String texto) {
         return texto != null && !texto.isBlank() ? texto : VAZIO;
-    }
-
-    private static String rotulo(StatusProtocolo status) {
-        return switch (status) {
-            case ENVIADO -> "Enviado";
-            case PROCESSANDO_OCR -> "Em processamento";
-            case AGUARDANDO_AUDITORIA -> "Aguardando auditoria";
-            case REVISAO_NECESSARIA -> "Revisão necessária";
-            case APROVADO -> "Aprovado";
-            case REJEITADO -> "Rejeitado";
-        };
-    }
-
-    private static String rotulo(EixoAcademico eixo) {
-        return switch (eixo) {
-            case ENSINO -> "Ensino";
-            case PESQUISA -> "Pesquisa";
-            case EXTENSAO -> "Extensão";
-        };
-    }
-
-    private static String rotulo(SituacaoAluno situacao) {
-        return switch (situacao) {
-            case APTO -> "Apto";
-            case PENDENTE -> "Pendente";
-        };
     }
 
     private static BaseFont carregarFonte(String recurso) {

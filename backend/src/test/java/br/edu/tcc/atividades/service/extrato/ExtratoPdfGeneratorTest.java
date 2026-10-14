@@ -32,11 +32,12 @@ class ExtratoPdfGeneratorTest {
     void gerar_deveProduzirPdfComTodasAsSecoesEAcentuacaoCorreta() throws IOException {
         byte[] pdf = gerador.gerar(extrato("Théo da Conceição", "Análise e Desenvolvimento de Sistemas", List.of(
             new ExtratoAluno.Certificado(LocalDateTime.of(2026, 3, 10, 9, 0), "Projeto de extensão",
-                StatusProtocolo.APROVADO, new BigDecimal("40"), "Coordenadora Maria", null),
+                EixoAcademico.EXTENSAO, StatusProtocolo.APROVADO, new BigDecimal("40"), "Coordenadora Maria", null),
             new ExtratoAluno.Certificado(LocalDateTime.of(2026, 4, 1, 10, 0), "Visita técnica",
-                StatusProtocolo.REJEITADO, null, "Coordenadora Maria", "Certificado ilegível, reenviar."),
+                EixoAcademico.EXTENSAO, StatusProtocolo.REJEITADO, null, "Coordenadora Maria",
+                "Certificado ilegível, reenviar."),
             new ExtratoAluno.Certificado(LocalDateTime.of(2026, 5, 2, 10, 0), "Monitoria",
-                StatusProtocolo.REVISAO_NECESSARIA, null, null, null))));
+                EixoAcademico.ENSINO, StatusProtocolo.REVISAO_NECESSARIA, null, null, null))));
 
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
 
@@ -79,7 +80,7 @@ class ExtratoPdfGeneratorTest {
     void gerar_deveRepetirOCabecalhoDaTabelaENumerarAsPaginas() throws IOException {
         List<ExtratoAluno.Certificado> certificados = new ArrayList<>();
         IntStream.rangeClosed(1, 90).forEach(i -> certificados.add(new ExtratoAluno.Certificado(
-            LocalDateTime.of(2026, 1, 1, 8, 0).plusDays(i), "Categoria " + i, StatusProtocolo.APROVADO,
+            LocalDateTime.of(2026, 1, 1, 8, 0).plusDays(i), "Categoria " + i, EixoAcademico.ENSINO, StatusProtocolo.APROVADO,
             BigDecimal.ONE, "Coordenadora Maria", null)));
 
         try (PDDocument documento = Loader.loadPDF(gerador.gerar(extrato("Aluno", "Curso", certificados)))) {
