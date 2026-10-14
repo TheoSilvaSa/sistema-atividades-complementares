@@ -11,10 +11,7 @@ final class RotulosExtrato {
 
     static String rotulo(StatusProtocolo status) {
         return switch (status) {
-            case ENVIADO -> "Enviado";
-            case PROCESSANDO_OCR -> "Em processamento";
-            case AGUARDANDO_AUDITORIA -> "Aguardando auditoria";
-            case REVISAO_NECESSARIA -> "Revisão necessária";
+            case ENVIADO, PROCESSANDO_OCR, AGUARDANDO_AUDITORIA, REVISAO_NECESSARIA -> "Em análise";
             case APROVADO -> "Aprovado";
             case REJEITADO -> "Rejeitado";
         };
