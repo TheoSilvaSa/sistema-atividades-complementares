@@ -102,7 +102,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Notificações (RF14)
 - **Somente na plataforma, sem e-mail.** Tabela `notificacao` (V5), uma por `(protocolo_id, tipo)`. Destinatário: o aluno dono do protocolo.
 - Geradas por `NotificacaoService` com `Propagation.MANDATORY`, na mesma transação da mudança de status:
-  - `submeter()` com status `REVISAO_NECESSARIA` → `REVISAO_NECESSARIA` (mensagem genérica; em `DIVERGENCIA_DADOS_ALUNO`, avisa que o nome não confere com o cadastro);
+  - `submeter()` com status `REVISAO_NECESSARIA` → `REVISAO_NECESSARIA`, título "Certificado em análise" (mensagem genérica "está em análise pela coordenação"; em `DIVERGENCIA_DADOS_ALUNO`, avisa que o nome não confere com o cadastro). Notificações antigas mantêm o texto anterior ("Certificado em análise manual");
   - `decidir()` com `APROVAR` → `APROVADO`, título "Certificado aprovado", com as horas aproveitadas. Com 0 h, o título passa a ser "Certificado registrado" e o texto vem do `StatusPreliminarSugestao` calculado pelo motor (`CARGA_CURRICULAR_ATINGIDA`, `TETO_CATEGORIA_EXCEDIDO`, `ABAIXO_DO_MINIMO_EXIGIDO`, ou `SUGERIDO_APROVADO` quando a carga aproveitável truncada ficou abaixo de 1 h);
   - `decidir()` com `REJEITAR` → `REJEITADO` com a justificativa. `CANCELAR` não notifica.
 - Título e mensagem são gravados prontos no momento do evento; depois disso só muda a leitura (`lida`, `data_leitura`).
@@ -121,6 +121,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - `GET /api/coordenacao/alunos/{alunoId}/extrato/csv` e `GET /api/aluno/extrato/csv` → mesmo extrato em CSV, com as mesmas regras de acesso e de 404.
   - Resposta `application/pdf` ou `text/csv;charset=UTF-8`, `Content-Disposition: attachment; filename="extrato-{matricula}-{yyyyMMdd}.pdf"` (ou `.csv`; sem matrícula: `extrato-aluno-{id}-…`) e `Cache-Control: no-store`. O CORS expõe `Content-Disposition` para o front-end ler o nome.
 - Conteúdo: dados do aluno (nome, matrícula, curso), resumo (carga exigida, horas aprovadas, saldo nunca negativo, % concluído, situação), horas por eixo (os três sempre presentes), horas por categoria (com teto) e todos os certificados em ordem de envio (data, categoria, status, horas só quando `APROVADO`, avaliador, justificativa). Rodapé com data de emissão e "Página X de Y"; cabeçalho da tabela repetido em cada página. Horas truncadas para baixo.
+- Status no PDF e no CSV, para aluno e coordenação: `APROVADO` → "Aprovado", `REJEITADO` → "Rejeitado" e os demais (`ENVIADO`, `PROCESSANDO_OCR`, `AGUARDANDO_AUDITORIA`, `REVISAO_NECESSARIA`) → "Em análise". O extrato nunca mostra o motivo da revisão; o detalhe fica na triagem.
 - CSV (`ExtratoCsvGenerator`, escrito à mão, sem biblioteca): uma linha por certificado em ordem de envio, com as colunas Matrícula, Nome, Curso, Data de envio (`dd/MM/yyyy HH:mm`), Categoria, Eixo, Status, Horas aproveitadas (só quando `APROVADO`), Avaliador e Justificativa. Aluno sem certificados → só o cabeçalho. Compatível com o Excel em português: UTF-8 com BOM, separador `;`, CRLF e aspas (duplicadas internamente) em campos com `;`, aspas ou quebra de linha. Campos ausentes (curso, avaliador, justificativa) ficam vazios. Proteção contra injeção de fórmula: nos campos de texto (matrícula, nome, curso, categoria, avaliador, justificativa), valores que começam com `=`, `+`, `-`, `@`, tabulação ou `\r` recebem o prefixo `'`.
 - `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` e `ExtratoCsvGenerator` só escrevem, com os mesmos rótulos de status, eixo e situação (`RotulosExtrato`). Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
 - Biblioteca: **OpenPDF 2.4.0** (LGPL 2.1 / MPL 2.0, pacote `com.lowagie`). A linha 3.x foi descartada porque traz o `brotli4j` com binário nativo escolhido pelo SO do build. Fonte **Liberation Sans** (SIL OFL) embutida com `Identity-H`, vinda do `openpdf-fonts-extra` (com exclusão do `openpdf-core-modern`, que duplicaria o núcleo).
@@ -137,6 +138,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria e botões "Extrato PDF" e "Extrato CSV" (RF13).
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
+  - Status simplificado (`statusAlunoLabel`, `statusAlunoBadgeClass` e `mensagemRevisaoAluno` em `status.util.ts`): todo status não decidido aparece como "Em análise", com o mesmo badge. O motivo da revisão não é exibido, exceto `DIVERGENCIA_DADOS_ALUNO` enquanto em análise ("O nome no certificado não confere com o seu cadastro."). Como o `motivoRevisao` não é apagado na decisão, a mensagem é filtrada pelo status. As telas da coordenação continuam com `statusLabel`/`motivoRevisaoLabel` detalhados.
 - Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
 
 ### Coordenação (`/coordenacao`)
@@ -168,10 +170,10 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 213 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 217 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 59 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 67 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

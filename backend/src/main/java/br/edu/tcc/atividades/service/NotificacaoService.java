@@ -42,9 +42,9 @@ public class NotificacaoService {
         String mensagem = protocolo.getMotivoRevisao() == MotivoRevisao.DIVERGENCIA_DADOS_ALUNO
             ? "O nome que consta no seu certificado da categoria " + categoria
                 + " não confere com o seu cadastro. A coordenação vai verificar o documento."
-            : "Seu certificado da categoria " + categoria + " será analisado manualmente pela coordenação.";
+            : "Seu certificado da categoria " + categoria + " está em análise pela coordenação.";
 
-        salvar(protocolo, TipoNotificacao.REVISAO_NECESSARIA, "Certificado em análise manual", mensagem);
+        salvar(protocolo, TipoNotificacao.REVISAO_NECESSARIA, "Certificado em análise", mensagem);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

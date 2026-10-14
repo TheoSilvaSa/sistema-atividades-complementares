@@ -9,6 +9,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import br.edu.tcc.atividades.domain.enums.EixoAcademico;
@@ -39,7 +40,16 @@ class ExtratoCsvGeneratorTest {
             + "2024001;Théo da Conceição;Análise e Desenvolvimento de Sistemas;01/04/2026 14:30;Visita técnica;"
             + "Extensão;Rejeitado;;Coordenadora Maria;Certificado ilegível\r\n"
             + "2024001;Théo da Conceição;Análise e Desenvolvimento de Sistemas;02/05/2026 10:00;Monitoria;"
-            + "Ensino;Revisão necessária;;;\r\n");
+            + "Ensino;Em análise;;;\r\n");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StatusProtocolo.class, names = {"ENVIADO", "PROCESSANDO_OCR", "AGUARDANDO_AUDITORIA", "REVISAO_NECESSARIA"})
+    void gerar_statusNaoDecidido_deveAparecerComoEmAnalise(StatusProtocolo status) {
+        String csv = gerar(extrato("2024001", "Aluno", "Curso", List.of(certificado(
+            LocalDateTime.of(2026, 3, 10, 9, 0), "Monitoria", EixoAcademico.ENSINO, status, null, null, null))));
+
+        assertThat(linhas(csv)[1]).isEqualTo("2024001;Aluno;Curso;10/03/2026 09:00;Monitoria;Ensino;Em análise;;;");
     }
 
     @Test

@@ -47,3 +47,23 @@ export function motivoRevisaoLabel(motivo: MotivoRevisao | null): string | null 
 export function statusPreliminarLabel(status: StatusPreliminarSugestao): string {
   return STATUS_PRELIMINAR_LABELS[status] ?? status;
 }
+
+const STATUS_FINAIS: readonly StatusProtocolo[] = [StatusProtocolo.APROVADO, StatusProtocolo.REJEITADO];
+
+function emAnalise(status: StatusProtocolo): boolean {
+  return !STATUS_FINAIS.includes(status);
+}
+
+export function statusAlunoLabel(status: StatusProtocolo): string {
+  return emAnalise(status) ? 'Em análise' : statusLabel(status);
+}
+
+export function statusAlunoBadgeClass(status: StatusProtocolo): string {
+  return emAnalise(status) ? 'bg-amber-100 text-amber-700' : statusBadgeClass(status);
+}
+
+export function mensagemRevisaoAluno(status: StatusProtocolo, motivo: MotivoRevisao | null): string | null {
+  return emAnalise(status) && motivo === MotivoRevisao.DIVERGENCIA_DADOS_ALUNO
+    ? 'O nome no certificado não confere com o seu cadastro.'
+    : null;
+}

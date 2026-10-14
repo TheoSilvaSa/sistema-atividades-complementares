@@ -53,7 +53,7 @@ class ExtratoPdfGeneratorTest {
                 "Resumo", "200 h", "125 h", "75 h", "62%", "Pendente",
                 "Horas aprovadas por eixo", "Ensino", "Pesquisa", "Extensão",
                 "Horas aprovadas por categoria", "Projeto de extensão",
-                "Certificados enviados", "10/03/2026", "Aprovado", "Rejeitado", "Revisão necessária",
+                "Certificados enviados", "10/03/2026", "Aprovado", "Rejeitado", "Em análise",
                 "Coordenadora Maria", "Certificado ilegível, reenviar.");
             assertThat(texto).contains("Página 1 de 1");
             assertThat(fontesDaPagina(documento, 0)).isNotEmpty().allSatisfy(fonte -> {
