@@ -62,7 +62,6 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido continua válido até expirar;
   - a sessão no front-end não expira por timer: o logout só acontece no primeiro 401 recebido depois da expiração.
 - Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
-- `CorrigirSenhaSeedRunner` só roda com o perfil `fix-password` (utilitário de desenvolvimento).
 - Não deixar valor padrão de segredo em `application.yml`. Segredo com default só nos arquivos do perfil `dev` ou `test`; em produção, `JWT_SECRET` vem sempre da variável de ambiente.
 
 ---
