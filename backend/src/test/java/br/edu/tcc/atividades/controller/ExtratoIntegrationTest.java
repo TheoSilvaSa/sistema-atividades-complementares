@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -47,6 +48,7 @@ import br.edu.tcc.atividades.security.JwtTokenProvider;
 class ExtratoIntegrationTest {
 
     private static final String NOME_ARQUIVO = "attachment; filename=\"extrato-RF13E001-\\d{8}\\.pdf\"";
+    private static final String NOME_ARQUIVO_CSV = "attachment; filename=\"extrato-RF13E001-\\d{8}\\.csv\"";
 
     @Autowired
     private MockMvc mockMvc;
@@ -176,6 +178,98 @@ class ExtratoIntegrationTest {
     }
 
     @Test
+    void extratoCsvDaCoordenacao_deveRetornarUmaLinhaPorCertificadoDoAluno() throws Exception {
+        byte[] csv = mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType("text/csv;charset=UTF-8"))
+            .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, matchesPattern(NOME_ARQUIVO_CSV)))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+            .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(csv).startsWith(0xEF, 0xBB, 0xBF);
+        String[] linhas = linhasDoCsv(csv);
+        assertThat(linhas).hasSize(3);
+        assertThat(linhas[0]).isEqualTo("Matrícula;Nome;Curso;Data de envio;Categoria;Eixo;Status;"
+            + "Horas aproveitadas;Avaliador;Justificativa");
+        assertThat(linhas[1]).matches("RF13E001;Théo Extrato;Análise e Desenvolvimento de Sistemas;"
+            + "\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2};RF13 Projeto de extensão;Extensão;Aprovado;40;Coordenadora Extrato;");
+        assertThat(linhas[2]).matches("RF13E001;Théo Extrato;Análise e Desenvolvimento de Sistemas;"
+            + "\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2};RF13 Projeto de extensão;Extensão;Rejeitado;;Coordenadora Extrato;"
+            + "Certificado ilegível");
+    }
+
+    @Test
+    void extratoCsvDaCoordenacao_deveRetornar404ParaIdInexistente() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", Long.MAX_VALUE)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))
+            .andExpect(status().isNotFound())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    @Test
+    void extratoCsvDaCoordenacao_deveRetornar404ParaIdDeCoordenador() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", coordenador.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))
+            .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void extratoCsvDaCoordenacao_comTokenDeAluno_deveRetornar403() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAluno))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void extratoCsvDaCoordenacao_semToken_deveRetornar401() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", aluno.getId()))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void extratoCsvDoAluno_deveRetornarSomenteOProprioExtrato() throws Exception {
+        byte[] csv = mockMvc.perform(get("/api/aluno/extrato/csv")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAluno))
+            .andExpect(status().isOk())
+            .andExpect(content().contentType("text/csv;charset=UTF-8"))
+            .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, matchesPattern(NOME_ARQUIVO_CSV)))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+            .andReturn().getResponse().getContentAsByteArray();
+
+        String texto = new String(csv, StandardCharsets.UTF_8);
+        assertThat(linhasDoCsv(csv)).hasSize(3);
+        assertThat(texto).contains("RF13E001;Théo Extrato").doesNotContain("Outra Aluna Extrato", "RF13E002");
+    }
+
+    @Test
+    void extratoCsvDoAluno_semCertificados_deveConterSomenteOCabecalho() throws Exception {
+        Usuario semCertificados = salvarAluno("Aluno Sem Envio", "RF13E003", null);
+        String token = jwtTokenProvider.gerarToken(semCertificados.getEmail(), semCertificados.getRole());
+
+        byte[] csv = mockMvc.perform(get("/api/aluno/extrato/csv")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(linhasDoCsv(csv)).containsExactly("Matrícula;Nome;Curso;Data de envio;Categoria;Eixo;Status;"
+            + "Horas aproveitadas;Avaliador;Justificativa");
+    }
+
+    @Test
+    void extratoCsvDoAluno_comTokenDeCoordenador_deveRetornar403() throws Exception {
+        mockMvc.perform(get("/api/aluno/extrato/csv")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void extratoCsvDoAluno_semToken_deveRetornar401() throws Exception {
+        mockMvc.perform(get("/api/aluno/extrato/csv"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void extrato_deveExporContentDispositionParaOFrontEnd() throws Exception {
         mockMvc.perform(get("/api/aluno/extrato")
                 .header(HttpHeaders.ORIGIN, "http://localhost:4200")
@@ -206,6 +300,10 @@ class ExtratoIntegrationTest {
             .avaliadoPor(coordenador)
             .justificativaDecisao(justificativa)
             .build());
+    }
+
+    private String[] linhasDoCsv(byte[] csv) {
+        return new String(csv, StandardCharsets.UTF_8).substring(1).split("\r\n");
     }
 
     private String textoDoPdf(byte[] pdf) throws IOException {
