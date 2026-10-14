@@ -20,8 +20,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 - Arquivos físicos ficam **somente** no S3. O PostgreSQL guarda o `path` do objeto, o `hash_sha256` e os metadados.
 - Prefixos:
   - `a-processar/`: arquivo recém-enviado, antes da decisão da coordenação;
-  - `processados/{ano}/{aluno_id}/{protocolo_id}_{hash}.{ext}`: destino após aprovar ou rejeitar (`moverParaProcessados`);
-  - `resultados/`: reservado para relatórios gerados (`uploadResultado` já existe).
+  - `processados/{ano}/{aluno_id}/{protocolo_id}_{hash}.{ext}`: destino após aprovar ou rejeitar (`moverParaProcessados`).
 - Bucket privado (Block Public Access) com SSE-S3. O front-end acessa arquivos **apenas** por Presigned URL (expiração padrão de 300 s).
 - O hash SHA-256 é calculado antes do upload; `uk_documento_hash_sha256` impede reenvio do mesmo arquivo (HTTP 409).
 
@@ -112,7 +111,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Usada pela listagem de alunos, pelo extrato e pelo dashboard da coordenação (`countByRole` + `contarAlunosAptos`, 2 consultas agregadas).
 
 ### Extrato individual do aluno (RF13)
-- **PDF e CSV, sem relatório de turma** (não há vínculo de turma no modelo). Gerado sob demanda, em memória; **não** é salvo em `resultados/`.
+- **PDF e CSV, sem relatório de turma** (não há vínculo de turma no modelo). Gerado sob demanda, em memória; **não** é salvo no S3.
 - Endpoints:
   - `GET /api/coordenacao/alunos?termoBusca=&situacao=APTO|PENDENTE&page=&size=` → `Page<AlunoResumoResponse>` ordenada por nome. Horas aprovadas por subconsulta correlacionada: 2 SQLs por página (dados + contagem), sem N+1;
   - `GET /api/coordenacao/alunos/{alunoId}/extrato` → extrato de qualquer aluno; id inexistente ou de coordenador → 404;
@@ -169,7 +168,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 217 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 216 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
 - Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 67 testes, todos passando.

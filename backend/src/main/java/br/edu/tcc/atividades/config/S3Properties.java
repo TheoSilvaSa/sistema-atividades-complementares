@@ -7,7 +7,6 @@ public record S3Properties(
     String bucketName,
     String prefixAProcessar,
     String prefixProcessados,
-    String prefixResultados,
     long presignedUrlExpirationSeconds
 ) {
 }

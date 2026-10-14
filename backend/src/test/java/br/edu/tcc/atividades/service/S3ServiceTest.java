@@ -35,7 +35,7 @@ class S3ServiceTest {
     void setUp() {
         s3Client = mock(S3Client.class);
         s3Presigner = mock(S3Presigner.class);
-        s3Properties = new S3Properties("bucket-teste", "a-processar/", "processados/", "resultados/", 300);
+        s3Properties = new S3Properties("bucket-teste", "a-processar/", "processados/", 300);
         s3Service = new S3Service(s3Client, s3Presigner, s3Properties);
     }
 
@@ -82,16 +82,6 @@ class S3ServiceTest {
 
         verify(s3Client).copyObject(any(CopyObjectRequest.class));
         verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
-    }
-
-    @Test
-    void uploadResultado_deveGerarKeyComPrefixoResultados() {
-        byte[] conteudo = "relatorio-csv".getBytes(StandardCharsets.UTF_8);
-
-        String key = s3Service.uploadResultado(conteudo, "relatorio.csv", "text/csv");
-
-        assertThat(key).startsWith("resultados/").endsWith("relatorio.csv");
-        verify(s3Client).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }
 
     @Test

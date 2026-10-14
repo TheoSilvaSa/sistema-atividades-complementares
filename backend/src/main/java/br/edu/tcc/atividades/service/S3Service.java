@@ -66,12 +66,6 @@ public class S3Service {
         return keyDestino;
     }
 
-    public String uploadResultado(byte[] conteudo, String nomeArquivo, String contentType) {
-        String key = s3Properties.prefixResultados() + UUID.randomUUID() + "-" + nomeArquivo;
-        putObject(key, conteudo, contentType);
-        return key;
-    }
-
     public String gerarPresignedUrl(String key) {
         GetObjectRequest getObjectRequest = GetObjectRequest.builder()
             .bucket(s3Properties.bucketName())
