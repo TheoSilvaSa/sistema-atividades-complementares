@@ -113,16 +113,18 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Usada pela listagem de alunos, pelo extrato e pelo dashboard da coordenação (`countByRole` + `contarAlunosAptos`, 2 consultas agregadas).
 
 ### Extrato individual do aluno (RF13)
-- **Somente PDF, sem relatório de turma** (não há vínculo de turma no modelo). Gerado sob demanda, em memória; **não** é salvo em `resultados/`.
+- **PDF e CSV, sem relatório de turma** (não há vínculo de turma no modelo). Gerado sob demanda, em memória; **não** é salvo em `resultados/`.
 - Endpoints:
   - `GET /api/coordenacao/alunos?termoBusca=&situacao=APTO|PENDENTE&page=&size=` → `Page<AlunoResumoResponse>` ordenada por nome. Horas aprovadas por subconsulta correlacionada: 2 SQLs por página (dados + contagem), sem N+1;
   - `GET /api/coordenacao/alunos/{alunoId}/extrato` → extrato de qualquer aluno; id inexistente ou de coordenador → 404;
-  - `GET /api/aluno/extrato` → extrato do próprio aluno (identificado pelo token, sem id na rota).
-  - Resposta `application/pdf`, `Content-Disposition: attachment; filename="extrato-{matricula}-{yyyyMMdd}.pdf"` (sem matrícula: `extrato-aluno-{id}-…`) e `Cache-Control: no-store`. O CORS expõe `Content-Disposition` para o front-end ler o nome.
+  - `GET /api/aluno/extrato` → extrato do próprio aluno (identificado pelo token, sem id na rota);
+  - `GET /api/coordenacao/alunos/{alunoId}/extrato/csv` e `GET /api/aluno/extrato/csv` → mesmo extrato em CSV, com as mesmas regras de acesso e de 404.
+  - Resposta `application/pdf` ou `text/csv;charset=UTF-8`, `Content-Disposition: attachment; filename="extrato-{matricula}-{yyyyMMdd}.pdf"` (ou `.csv`; sem matrícula: `extrato-aluno-{id}-…`) e `Cache-Control: no-store`. O CORS expõe `Content-Disposition` para o front-end ler o nome.
 - Conteúdo: dados do aluno (nome, matrícula, curso), resumo (carga exigida, horas aprovadas, saldo nunca negativo, % concluído, situação), horas por eixo (os três sempre presentes), horas por categoria (com teto) e todos os certificados em ordem de envio (data, categoria, status, horas só quando `APROVADO`, avaliador, justificativa). Rodapé com data de emissão e "Página X de Y"; cabeçalho da tabela repetido em cada página. Horas truncadas para baixo.
-- `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` só desenha. Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
+- CSV (`ExtratoCsvGenerator`, escrito à mão, sem biblioteca): uma linha por certificado em ordem de envio, com as colunas Matrícula, Nome, Curso, Data de envio (`dd/MM/yyyy HH:mm`), Categoria, Eixo, Status, Horas aproveitadas (só quando `APROVADO`), Avaliador e Justificativa. Aluno sem certificados → só o cabeçalho. Compatível com o Excel em português: UTF-8 com BOM, separador `;`, CRLF e aspas (duplicadas internamente) em campos com `;`, aspas ou quebra de linha. Campos ausentes (curso, avaliador, justificativa) ficam vazios. Proteção contra injeção de fórmula: nos campos de texto (matrícula, nome, curso, categoria, avaliador, justificativa), valores que começam com `=`, `+`, `-`, `@`, tabulação ou `\r` recebem o prefixo `'`.
+- `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` e `ExtratoCsvGenerator` só escrevem, com os mesmos rótulos de status, eixo e situação (`RotulosExtrato`). Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
 - Biblioteca: **OpenPDF 2.4.0** (LGPL 2.1 / MPL 2.0, pacote `com.lowagie`). A linha 3.x foi descartada porque traz o `brotli4j` com binário nativo escolhido pelo SO do build. Fonte **Liberation Sans** (SIL OFL) embutida com `Identity-H`, vinda do `openpdf-fonts-extra` (com exclusão do `openpdf-core-modern`, que duplicaria o núcleo).
-- Front-end: `ExtratoService` baixa como blob (token pelo `authInterceptor`), nomeia pelo `Content-Disposition` e salva via `DownloadArquivoService`. A requisição usa `SILENCIAR_TOAST_ERRO` (o corpo de erro chega como Blob) e o serviço mostra o próprio toast; 401 continua com o `errorInterceptor`.
+- Front-end: botões "Extrato PDF" e "Extrato CSV" lado a lado nas três telas; enquanto um formato é gerado, os dois ficam desabilitados. `ExtratoService` baixa como blob (token pelo `authInterceptor`), nomeia pelo `Content-Disposition` e salva via `DownloadArquivoService`. A requisição usa `SILENCIAR_TOAST_ERRO` (o corpo de erro chega como Blob) e o serviço mostra o próprio toast; 401 continua com o `errorInterceptor`.
 - **Melhorias futuras conhecidas:**
   - o download de extrato pela coordenação **não é registrado em log** (LGPD). O `log_auditoria` é vinculado a protocolo; registrar exigiria migração;
   - o histórico do aluno tem **N+1**: `findByAlunoIdOrderByDataEnvioDesc` + `ProtocoloMapper` carregam a categoria de forma lazy, uma consulta por protocolo.
@@ -132,7 +134,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ## Funcionalidades por perfil
 
 ### Aluno (`/aluno`)
-- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria e botão "Baixar meu extrato" (RF13).
+- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria e botões "Extrato PDF" e "Extrato CSV" (RF13).
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
 - Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
@@ -140,13 +142,12 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Coordenação (`/coordenacao`)
 - `dashboard`: totais por status e alunos aptos × pendentes.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
-- `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalho "Extrato do aluno" (usa o `alunoId` do `SplitScreenResponse`).
-- `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botão "Baixar extrato" por linha.
+- `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
+- `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar.
 - `cursos`: carga horária complementar exigida.
 
 ### Ainda não implementado
-- **RF13 – CSV do extrato (opcional).** O PDF está implementado. Se for feito, o CSV traz a mesma lista de certificados, com separador `;`, UTF-8 com BOM, aspas em campos com `;`, aspas ou quebra de linha e proteção contra injeção de fórmula (prefixar `'` em valores que comecem com `=`, `+`, `-` ou `@`, já que a justificativa é texto livre).
 - **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
 
 ---
@@ -167,10 +168,10 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 186 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 213 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 52 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 59 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
