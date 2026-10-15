@@ -97,7 +97,7 @@ describe('DashboardCoordenacaoComponent', () => {
     const cartoes = fixture.debugElement
       .queryAll(By.css('.grid-cols-2 > div'))
       .map((item) => Array.from((item.nativeElement as HTMLElement).querySelectorAll('p')).map(texto).join(' '));
-    expect(cartoes).toEqual(['Pendentes 4', 'Em Análise 3', 'Aprovados 10', 'Rejeitados 3']);
+    expect(cartoes).toEqual(['Aguardando Auditoria 4', 'Revisão Necessária 3', 'Aprovados 10', 'Rejeitados 3']);
     expect(texto(fixture.nativeElement)).toContain('2 / 11');
   });
 
@@ -126,6 +126,16 @@ describe('DashboardCoordenacaoComponent', () => {
     expect(barras.dados.labels).toEqual(['Monitoria Acadêmica', 'Categoria antiga (inativa)']);
     expect(barras.dados.datasets[0].data).toEqual([120, 30]);
     expect(barras.opcoes.indexAxis).toBe('y');
+  });
+
+  it('quebra os nomes longos das categorias em linhas e mostra o nome completo no tooltip', () => {
+    const nomeLongo = 'Participação em Projeto de Pesquisa / Iniciação Científica';
+    criar(of(painel({ categoriasMaisUsadas: [{ categoriaId: 1, nome: nomeLongo, ativa: true, horasAprovadas: 30 }] })));
+
+    const opcoes = grafico('painel-categorias')!.opcoes as any;
+    const rotulo = opcoes.scales.y.ticks.callback.call({ getLabelForValue: () => nomeLongo }, 0, 0, []);
+    expect(rotulo).toEqual(['Participação em Projeto de', 'Pesquisa / Iniciação…']);
+    expect(opcoes.plugins.tooltip.callbacks.title([{ label: nomeLongo }])).toBe(nomeLongo);
   });
 
   it('mostra os envios dos últimos 12 meses com mês e ano abreviados', () => {

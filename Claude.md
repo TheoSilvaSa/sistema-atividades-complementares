@@ -157,7 +157,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `dashboard`: cartões de totais por status e barra de alunos aptos × pendentes, seguidos de gráficos Chart.js, cada um num `<app-cartao-painel>` com esqueleto ao carregar e mensagem de estado vazio:
   - rosca da situação dos certificados (aguardando auditoria, revisão necessária, aprovados e rejeitados);
   - colunas de alunos por faixa de progresso, com os sem carga definida informados à parte;
-  - barras horizontais das 10 categorias com mais horas aprovadas, com as inativas marcadas;
+  - barras horizontais das 10 categorias com mais horas aprovadas, com as inativas marcadas; nomes longos quebram em até 2 linhas e são abreviados com reticências no fim (`quebrarRotulo`), com o nome completo no tooltip;
   - colunas de envios nos últimos 12 meses;
   - desempenho da IA: percentual que foi direto para auditoria e barras por motivo de revisão.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
@@ -191,7 +191,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 252 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 104 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 109 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

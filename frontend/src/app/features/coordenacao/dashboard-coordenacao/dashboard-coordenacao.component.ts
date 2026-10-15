@@ -7,6 +7,7 @@ import { FaixaProgresso, StatusProtocolo } from '../../../core/models/enums';
 import { CartaoPainelComponent } from '../../../shared/components/cartao-painel/cartao-painel.component';
 import { GraficoComponent, TipoGrafico } from '../../../shared/components/grafico/grafico.component';
 import { CORES_GRAFICOS } from '../../../shared/utils/cores-graficos';
+import { quebrarRotulo } from '../../../shared/utils/rotulo-grafico.util';
 import { motivoRevisaoLabel, statusLabel } from '../../../shared/utils/status.util';
 
 interface CardMetrico {
@@ -47,10 +48,22 @@ const OPCOES_COLUNAS: ChartOptions<TipoGrafico> = {
 
 const OPCOES_BARRAS_HORIZONTAIS: ChartOptions<TipoGrafico> = {
   indexAxis: 'y',
-  plugins: { legend: { display: false } },
+  plugins: {
+    legend: { display: false },
+    tooltip: { callbacks: { title: (itens) => itens[0]?.label ?? '' } },
+  },
   scales: {
     x: { ...ESCALAS, beginAtZero: true },
-    y: { grid: { display: false }, ticks: { color: CORES_GRAFICOS.textoEixo }, border: { display: false } },
+    y: {
+      grid: { display: false },
+      ticks: {
+        color: CORES_GRAFICOS.textoEixo,
+        callback(valor) {
+          return quebrarRotulo(this.getLabelForValue(Number(valor)));
+        },
+      },
+      border: { display: false },
+    },
   },
 };
 
@@ -209,8 +222,8 @@ export class DashboardCoordenacaoComponent implements OnInit {
       return [];
     }
     return [
-      { label: 'Pendentes', valor: d.totalPendentes, cor: 'text-amber-600' },
-      { label: 'Em Análise', valor: d.totalEmAnalise, cor: 'text-orange-600' },
+      { label: statusLabel(StatusProtocolo.AGUARDANDO_AUDITORIA), valor: d.totalPendentes, cor: 'text-amber-600' },
+      { label: statusLabel(StatusProtocolo.REVISAO_NECESSARIA), valor: d.totalEmAnalise, cor: 'text-orange-600' },
       { label: 'Aprovados', valor: d.totalAprovados, cor: 'text-emerald-600' },
       { label: 'Rejeitados', valor: d.totalRejeitados, cor: 'text-red-600' },
     ];
@@ -280,7 +293,7 @@ export class DashboardCoordenacaoComponent implements OnInit {
     }
     return {
       descricao: 'Gráfico de barras horizontais com as categorias que mais somam horas aprovadas.',
-      altura: Math.max(160, categorias.length * 34 + 40),
+      altura: Math.max(160, categorias.length * 42 + 40),
       dados: {
         labels: categorias.map((categoria) => (categoria.ativa ? categoria.nome : `${categoria.nome} (inativa)`)),
         datasets: [
