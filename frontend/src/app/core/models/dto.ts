@@ -115,17 +115,31 @@ export interface TriagemItemResponse {
   avaliadoPorNome: string | null;
 }
 
-export interface HorasPorCategoriaResponse {
-  categoriaNome: string;
+export interface HorasPorEixoResponse {
+  eixo: EixoAcademico;
   horasAproveitadas: number;
+}
+
+export interface CategoriaProgressoResponse {
+  categoriaId: number;
+  nome: string;
+  eixo: EixoAcademico;
   tetoHoras: number | null;
+  horasAproveitadas: number;
+  horasRestantes: number | null;
+  limiteAtingido: boolean;
+  limiteComprovantes: number | null;
+  emAnalise: number;
+  ativa: boolean;
 }
 
 export interface DashboardAlunoResponse {
   cargaHorariaComplementarExigida: number;
   totalHorasAproveitadas: number;
   percentualConcluido: number;
-  distribuicaoPorCategoria: HorasPorCategoriaResponse[];
+  situacao: SituacaoAluno;
+  horasPorEixo: HorasPorEixoResponse[];
+  categorias: CategoriaProgressoResponse[];
 }
 
 export interface DashboardCoordenadorResponse {

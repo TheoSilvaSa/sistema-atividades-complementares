@@ -6,6 +6,7 @@ import { NotificationService } from '../../../core/services/notification.service
 import { CategoriaRequest, CategoriaResponse } from '../../../core/models/dto';
 import { EixoAcademico, ModoCalculoCategoria } from '../../../core/models/enums';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
+import { eixoLabel } from '../../../shared/utils/eixo.util';
 import { normalizarTexto } from '../../../shared/utils/texto.util';
 
 interface FormularioCategoria {
@@ -36,11 +37,6 @@ const FORMULARIO_VAZIO: FormularioCategoria = {
   horasMaximasComprovante: null,
 };
 
-const EIXO_LABELS: Record<EixoAcademico, string> = {
-  [EixoAcademico.ENSINO]: 'Ensino',
-  [EixoAcademico.PESQUISA]: 'Pesquisa',
-  [EixoAcademico.EXTENSAO]: 'Extensão',
-};
 
 const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
   [ModoCalculoCategoria.PERCENTUAL]: 'Percentual sobre a carga do comprovante',
@@ -256,6 +252,7 @@ export class CategoriasComponent implements OnInit {
   protected statusFiltro: StatusFiltro = 'TODAS';
 
   protected readonly eixos = Object.values(EixoAcademico);
+  protected readonly eixoLabel = eixoLabel;
   protected readonly modos = Object.values(ModoCalculoCategoria);
   protected readonly modoPercentual = ModoCalculoCategoria.PERCENTUAL;
 
@@ -372,10 +369,6 @@ export class CategoriasComponent implements OnInit {
       this.notification.sucesso(`Categoria ${!categoria.ativa ? 'ativada' : 'desativada'} com sucesso.`);
       this.carregar();
     });
-  }
-
-  protected eixoLabel(eixo: EixoAcademico): string {
-    return EIXO_LABELS[eixo] ?? eixo;
   }
 
   protected modoLabel(modo: ModoCalculoCategoria): string {
