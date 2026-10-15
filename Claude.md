@@ -9,7 +9,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 ## Stack e infraestrutura
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
-- **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS e Tailwind CSS.
+- **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS, Tailwind CSS e Chart.js 4.5 (só no painel da coordenação).
 - **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V6). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
@@ -109,7 +109,16 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 
 ### Situação do aluno (apto × pendente)
 - **Apto** = curso com `cargaHorariaComplementarExigida` > 0 e soma das horas `APROVADO` ≥ essa carga. Aluno sem curso ou com carga 0 é **pendente**. Regra única em `SituacaoAluno.de` e nas condições JPQL `CONDICAO_APTO`/`CONDICAO_PENDENTE` do `UsuarioRepository`.
-- Usada pela listagem de alunos, pelo extrato e pelo dashboard da coordenação (`countByRole` + `contarAlunosAptos`, 2 consultas agregadas).
+- Usada pela listagem de alunos, pelo extrato e pelos dois painéis. No painel da coordenação, aptos = faixa `CONCLUIDO` da consulta de faixas (ver abaixo), que repete a regra em SQL nativo; um teste de integração garante que bate com a listagem filtrada por situação.
+
+### Painéis (dashboards)
+- **Um endpoint por painel**, só com consultas agregadas (sem N+1, número de consultas fixo):
+  - `GET /api/aluno/dashboard` (`AlunoDashboardService`): 3 consultas (aluno, curso e `CategoriaAtividadeRepository.listarProgressoDoAluno`). Esta última parte das categorias com `left join` nos protocolos do aluno e soma, por categoria, as horas `APROVADO` e a quantidade de certificados não decididos (`emAnalise`). Traz todas as categorias ativas, mesmo sem envios, e as inativas com horas **ou** com certificados em análise. Total, percentual e horas por eixo (sempre os 3 eixos, só informativos) saem dessa lista, truncados para baixo. `situacao` vem de `SituacaoAluno.de`. Aluno sem curso continua com 422.
+  - Por categoria: `horasRestantes` (teto − horas, nunca negativo; nulo sem limite), `limiteAtingido` e `limiteComprovantes` (teto ÷ `horasFixasPorComprovante`, só em `HORAS_FIXAS` e quando a divisão é exata). O front mostra "(1 comprovante)" quando vale 1, caso de Monitoria, Projeto de Pesquisa e Acessibilidade e Inclusão.
+  - `GET /api/coordenacao/dashboard` (`CoordenacaoDashboardService`): 5 consultas. Status e motivo agrupados; faixas de progresso (`FaixaProgresso`) em SQL nativo; as 10 categorias com mais horas aprovadas (`Limit`, empate por nome, inativas incluídas); e envios por mês.
+- **Faixas:** percentual truncado das horas aprovadas sobre a carga exigida, nas faixas 0–25, 25–50, 50–75, 75–99 e `CONCLUIDO`. Aluno sem curso ou com carga ≤ 0 fica em `SEM_CARGA_DEFINIDA`, mostrado à parte e fora do gráfico; nos cartões, ele conta como pendente.
+- **Desempenho da IA:** "direto para auditoria" = `motivo_revisao` nulo. O motivo não é apagado na decisão, então o histórico inteiro conta, inclusive os certificados já aprovados ou rejeitados. As revisões por motivo vêm sempre com os 4 motivos.
+- **Envios por mês:** últimos 12 meses no fuso `America/Sao_Paulo`, com o `Clock`. `data_envio` é `TIMESTAMP` sem fuso, e o Hibernate grava o `Instant` convertido pelo fuso da JVM; por isso os limites de cada mês vão como parâmetro `Instant` numa única consulta (`ProtocoloRepositoryImpl.contarEnviosPorPeriodo`, 12 `sum(case …)`), e não com `date_trunc` no SQL.
 
 ### Extrato individual do aluno (RF13)
 - **PDF e CSV, sem relatório de turma** (não há vínculo de turma no modelo). Gerado sob demanda, em memória; **não** é salvo no S3.
@@ -134,14 +143,23 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ## Funcionalidades por perfil
 
 ### Aluno (`/aluno`)
-- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria ("Xh de Yh" com barra; categoria sem limite mostra "Xh · sem limite", sem barra) e botões "Extrato PDF" e "Extrato CSV" (RF13).
+- `dashboard` (barras em Tailwind, sem biblioteca):
+  - barra de progresso geral (horas aprovadas × exigidas), que fica verde com o destaque "Carga horária concluída" quando o aluno está apto; sem horas, mostra um convite para enviar certificado;
+  - resumo informativo por eixo (Ensino, Pesquisa, Extensão);
+  - todas as categorias agrupadas por eixo (`CategoriaProgressoComponent`): "Xh de Yh · restam Zh"; ao atingir o teto, barra cheia e "Completo"; sem limite, "Xh · sem limite", sem barra; "(1 comprovante)"; "N em análise", sem motivo nem status interno; "· inativa"; categorias sem horas e sem certificados em análise com visual discreto;
+  - botões "Extrato PDF" e "Extrato CSV" (RF13).
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
   - Status simplificado (`statusAlunoLabel`, `statusAlunoBadgeClass` e `mensagemRevisaoAluno` em `status.util.ts`): todo status não decidido aparece como "Em análise", com o mesmo badge. O motivo da revisão não é exibido, exceto `DIVERGENCIA_DADOS_ALUNO` enquanto em análise ("O nome no certificado não confere com o seu cadastro."). Como o `motivoRevisao` não é apagado na decisão, a mensagem é filtrada pelo status. As telas da coordenação continuam com `statusLabel`/`motivoRevisaoLabel` detalhados.
 - Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
 
 ### Coordenação (`/coordenacao`)
-- `dashboard`: totais por status e alunos aptos × pendentes.
+- `dashboard`: cartões de totais por status e barra de alunos aptos × pendentes, seguidos de gráficos Chart.js, cada um num `<app-cartao-painel>` com esqueleto ao carregar e mensagem de estado vazio:
+  - rosca da situação dos certificados (aguardando auditoria, revisão necessária, aprovados e rejeitados);
+  - colunas de alunos por faixa de progresso, com os sem carga definida informados à parte;
+  - barras horizontais das 10 categorias com mais horas aprovadas, com as inativas marcadas;
+  - colunas de envios nos últimos 12 meses;
+  - desempenho da IA: percentual que foi direto para auditoria e barras por motivo de revisão.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
 - `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
 - `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
@@ -149,7 +167,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `cursos`: carga horária complementar exigida.
 
 ### Ainda não implementado
-- **Gráficos dos dashboards:** hoje são barras em Tailwind, sem biblioteca. Previsto: Chart.js (ng2-charts compatível com Angular 17), horas por eixo, envios por mês, motivos de revisão e confiança média da IA.
+- **Confiança média da IA no painel da coordenação:** ficou de fora dos gráficos desta versão. Se for feita, deve ser uma média agregada de `documento.confianca_ocr` no mesmo endpoint.
 
 ---
 
@@ -167,12 +185,13 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
+- Gráficos só pelo `<app-grafico>` (`shared/components/grafico`), que usa o Chart.js direto: registra apenas os controladores de barras e rosca, roda fora da zona do Angular, destrói o gráfico ao sair e lista os valores em `sr-only` para leitores de tela. **Não usar o ng2-charts**: a versão compatível com o Angular 17 (6.x) exige o `@angular/cdk` e o `lodash-es`. Cores em `shared/utils/cores-graficos.ts` e rótulos de eixo em `shared/utils/eixo.util.ts`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 230 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 252 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 75 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 104 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
