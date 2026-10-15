@@ -1,10 +1,11 @@
+import { WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { Subject, of } from 'rxjs';
 
-import { SplitScreenResponse } from '../../../core/models/dto';
-import { StatusProtocolo } from '../../../core/models/enums';
+import { SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
+import { StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { ExtratoService } from '../../../core/services/extrato.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -100,5 +101,25 @@ describe('SplitScreenComponent', () => {
     expect(botao('extrato-aluno-csv').disabled).toBeFalse();
     expect(botao('extrato-aluno-csv').textContent?.trim()).toBe('Extrato CSV');
     expect(botao().disabled).toBeFalse();
+  });
+
+  it('mostra o saldo da categoria na simulação, ou "Sem limite" quando a categoria não tem teto', () => {
+    const sugestao = (fixture.componentInstance as unknown as { sugestao: WritableSignal<SugestaoAproveitamentoResponse | null> }).sugestao;
+    const resposta: SugestaoAproveitamentoResponse = {
+      horasAproveitaveisSugeridas: 2,
+      statusPreliminar: StatusPreliminarSugestao.SUGERIDO_APROVADO,
+      saldoRestanteCategoria: 18,
+      saldoRestanteCurso: 98,
+    };
+    const saldo = () => (fixture.debugElement.query(By.css('[data-testid="saldo-categoria"]')).nativeElement as HTMLElement).textContent;
+
+    sugestao.set(resposta);
+    fixture.detectChanges();
+    expect(saldo()).toContain('18h');
+
+    sugestao.set({ ...resposta, saldoRestanteCategoria: null });
+    fixture.detectChanges();
+    expect(saldo()).toContain('Sem limite');
+    expect(saldo()).not.toContain('null');
   });
 });

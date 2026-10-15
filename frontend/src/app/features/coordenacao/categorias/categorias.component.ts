@@ -12,6 +12,7 @@ interface FormularioCategoria {
   id: number | null;
   nome: string;
   tetoHoras: number | null;
+  semLimite: boolean;
   eixoAcademico: EixoAcademico | null;
   modoCalculo: ModoCalculoCategoria;
   percentualAproveitamento: number | null;
@@ -26,6 +27,7 @@ const FORMULARIO_VAZIO: FormularioCategoria = {
   id: null,
   nome: '',
   tetoHoras: null,
+  semLimite: false,
   eixoAcademico: null,
   modoCalculo: ModoCalculoCategoria.PERCENTUAL,
   percentualAproveitamento: null,
@@ -114,7 +116,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
                   {{ categoria.horasFixasPorComprovante }}h fixas
                 }
               </td>
-              <td class="px-4 py-3 text-slate-600">{{ categoria.tetoHoras }}h</td>
+              <td class="px-4 py-3 text-slate-600">{{ categoria.tetoHoras === null ? 'Sem limite' : categoria.tetoHoras + 'h' }}</td>
               <td class="px-4 py-3">
                 <span
                   class="rounded-full px-3 py-1 text-xs font-semibold"
@@ -158,14 +160,27 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
                 <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
               }
             </select>
-            <input
-              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              type="number"
-              min="1"
-              appApenasInteiros
-              placeholder="Teto da categoria (h)"
-              [(ngModel)]="formulario.tetoHoras"
-            />
+            <div class="flex flex-col gap-1">
+              <input
+                class="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:bg-slate-50"
+                type="number"
+                min="1"
+                appApenasInteiros
+                data-testid="teto-horas"
+                [placeholder]="formulario.semLimite ? 'Sem limite na categoria' : 'Teto da categoria (h)'"
+                [disabled]="formulario.semLimite"
+                [(ngModel)]="formulario.tetoHoras"
+              />
+              <label class="flex items-center gap-2 text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  data-testid="sem-limite"
+                  [(ngModel)]="formulario.semLimite"
+                  (ngModelChange)="alternarSemLimite($event)"
+                />
+                Sem limite na categoria
+              </label>
+            </div>
 
             <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.modoCalculo">
               @for (modo of modos; track modo) {
@@ -279,6 +294,7 @@ export class CategoriasComponent implements OnInit {
       id: categoria.id,
       nome: categoria.nome,
       tetoHoras: categoria.tetoHoras,
+      semLimite: categoria.tetoHoras === null,
       eixoAcademico: categoria.eixoAcademico,
       modoCalculo: categoria.modoCalculo,
       percentualAproveitamento: categoria.percentualAproveitamento,
@@ -297,8 +313,12 @@ export class CategoriasComponent implements OnInit {
   }
 
   salvar(): void {
-    if (!this.formulario.nome || !this.formulario.tetoHoras || !this.formulario.eixoAcademico) {
-      this.notification.erro('Preencha nome, eixo acadêmico e teto da categoria.');
+    if (!this.formulario.nome || !this.formulario.eixoAcademico) {
+      this.notification.erro('Preencha nome e eixo acadêmico.');
+      return;
+    }
+    if (!this.formulario.semLimite && !this.formulario.tetoHoras) {
+      this.notification.erro('Informe o teto da categoria ou marque "Sem limite na categoria".');
       return;
     }
     if (this.formulario.modoCalculo === ModoCalculoCategoria.PERCENTUAL && this.formulario.percentualAproveitamento === null) {
@@ -312,7 +332,7 @@ export class CategoriasComponent implements OnInit {
 
     const request: CategoriaRequest = {
       nome: this.formulario.nome,
-      tetoHoras: this.formulario.tetoHoras,
+      tetoHoras: this.formulario.semLimite ? null : this.formulario.tetoHoras,
       eixoAcademico: this.formulario.eixoAcademico,
       modoCalculo: this.formulario.modoCalculo,
       percentualAproveitamento: this.formulario.modoCalculo === ModoCalculoCategoria.PERCENTUAL
@@ -339,6 +359,12 @@ export class CategoriasComponent implements OnInit {
       },
       error: () => this.salvando.set(false),
     });
+  }
+
+  protected alternarSemLimite(semLimite: boolean): void {
+    if (semLimite) {
+      this.formulario.tetoHoras = null;
+    }
   }
 
   alternarAtiva(categoria: CategoriaResponse): void {

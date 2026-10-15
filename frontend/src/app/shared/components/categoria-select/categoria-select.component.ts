@@ -137,9 +137,10 @@ export class CategoriaSelectComponent implements ControlValueAccessor {
   }
 
   protected detalheCategoria(categoria: CategoriaResponse): string {
+    const teto = categoria.tetoHoras === null ? 'sem limite' : `teto ${categoria.tetoHoras}h`;
     return categoria.modoCalculo === ModoCalculoCategoria.HORAS_FIXAS
-      ? `${categoria.horasFixasPorComprovante}h fixas · teto ${categoria.tetoHoras}h`
-      : `${categoria.percentualAproveitamento}% de aproveitamento · teto ${categoria.tetoHoras}h`;
+      ? `${categoria.horasFixasPorComprovante}h fixas · ${teto}`
+      : `${categoria.percentualAproveitamento}% de aproveitamento · ${teto}`;
   }
 
   protected opcaoId(categoriaId: number): string {

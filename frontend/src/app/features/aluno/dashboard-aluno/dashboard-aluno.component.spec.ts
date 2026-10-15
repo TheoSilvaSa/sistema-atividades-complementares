@@ -13,7 +13,15 @@ describe('DashboardAlunoComponent', () => {
   beforeEach(() => {
     const dashboardService = jasmine.createSpyObj<DashboardService>('DashboardService', ['dashboardAluno']);
     dashboardService.dashboardAluno.and.returnValue(
-      of({ cargaHorariaComplementarExigida: 200, totalHorasAproveitadas: 50, percentualConcluido: 25, distribuicaoPorCategoria: [] }),
+      of({
+        cargaHorariaComplementarExigida: 200,
+        totalHorasAproveitadas: 50,
+        percentualConcluido: 25,
+        distribuicaoPorCategoria: [
+          { categoriaNome: 'Seminários na Fatesg', horasAproveitadas: 20, tetoHoras: null },
+          { categoriaNome: 'Monitoria Acadêmica', horasAproveitadas: 30, tetoHoras: 30 },
+        ],
+      }),
     );
     extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarMeuExtrato', 'baixarMeuExtratoCsv']);
 
@@ -70,6 +78,19 @@ describe('DashboardAlunoComponent', () => {
     expect(botao('baixar-meu-extrato-csv').disabled).toBeFalse();
     expect(botao('baixar-meu-extrato-csv').textContent?.trim()).toBe('Extrato CSV');
     expect(botao().disabled).toBeFalse();
+  });
+
+  it('mostra "sem limite" sem barra para categoria sem teto e mantém a barra das demais', () => {
+    const [semLimite, comTeto] = fixture.debugElement
+      .queryAll(By.css('[data-testid="distribuicao-categoria"]'))
+      .map((item) => item.nativeElement as HTMLElement);
+
+    expect(semLimite.textContent).toContain('20h · sem limite');
+    expect(semLimite.textContent).not.toContain('null');
+    expect(semLimite.querySelector('.bg-emerald-500')).toBeNull();
+
+    expect(comTeto.textContent).toContain('30h de 30h');
+    expect((comTeto.querySelector('.bg-emerald-500') as HTMLElement).style.width).toBe('100%');
   });
 
   it('libera o botão quando o download falha', () => {
