@@ -1,6 +1,7 @@
 import {
   AcaoAuditoria,
   EixoAcademico,
+  FaixaProgresso,
   ModoCalculoCategoria,
   MotivoRevisao,
   Role,
@@ -142,6 +143,29 @@ export interface DashboardAlunoResponse {
   categorias: CategoriaProgressoResponse[];
 }
 
+export interface AlunosPorFaixaResponse {
+  faixa: FaixaProgresso;
+  quantidade: number;
+}
+
+export interface CategoriaMaisUsadaResponse {
+  categoriaId: number;
+  nome: string;
+  ativa: boolean;
+  horasAprovadas: number;
+}
+
+export interface EnviosPorMesResponse {
+  ano: number;
+  mes: number;
+  quantidade: number;
+}
+
+export interface RevisoesPorMotivoResponse {
+  motivo: MotivoRevisao;
+  quantidade: number;
+}
+
 export interface DashboardCoordenadorResponse {
   totalPendentes: number;
   totalEmAnalise: number;
@@ -149,6 +173,11 @@ export interface DashboardCoordenadorResponse {
   totalRejeitados: number;
   totalAlunosAptos: number;
   totalAlunosPendentes: number;
+  alunosPorFaixa: AlunosPorFaixaResponse[];
+  categoriasMaisUsadas: CategoriaMaisUsadaResponse[];
+  enviosPorMes: EnviosPorMesResponse[];
+  totalDiretoAuditoria: number;
+  revisoesPorMotivo: RevisoesPorMotivoResponse[];
 }
 
 export interface SugestaoAproveitamentoResponse {
