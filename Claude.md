@@ -10,7 +10,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS e Tailwind CSS.
-- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V5). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V6). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
@@ -82,7 +82,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   1. **piso**: carga lida nula ou abaixo de `horasMinimasComprovante` → 0 h, status `ABAIXO_DO_MINIMO_EXIGIDO`;
   2. **máximo por comprovante**: carga elegível limitada a `horasMaximasComprovante`;
   3. **cálculo**: `PERCENTUAL` (carga elegível × `percentualAproveitamento` / 100) ou `HORAS_FIXAS` (`horasFixasPorComprovante`);
-  4. **teto da categoria**: limitado ao saldo `tetoHoras − horas já aprovadas na categoria`;
+  4. **teto da categoria**: limitado ao saldo `tetoHoras − horas já aprovadas na categoria`. Categoria **sem limite** (`tetoHoras` nulo) pula este passo e nunca gera `TETO_CATEGORIA_EXCEDIDO`; nela, `saldoRestanteCategoria` da simulação vem nulo;
   5. **carga curricular**: limitado ao saldo da `cargaHorariaComplementarExigida` do curso.
 - **Frações de hora são sempre truncadas para baixo** (política institucional).
 - Status preliminar (`StatusPreliminarSugestao`): `SUGERIDO_APROVADO`, `ABAIXO_DO_MINIMO_EXIGIDO`, `TETO_CATEGORIA_EXCEDIDO`, `CARGA_CURRICULAR_ATINGIDA`.
@@ -90,6 +90,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - em `POST /api/coordenacao/protocolos/{id}/simular-recalculo`, acionado pelo botão "Simular recálculo" na auditoria. Editar categoria ou carga descarta a prévia anterior;
   - em `decidir()` com `APROVAR`, para gravar as horas definitivas.
 - Tabela oficial de categorias da FATESG carregada pela migração V3 (23 categorias, eixos ENSINO/PESQUISA/EXTENSAO). Categorias têm soft delete (`ativa`). Restrição `CHECK`: `PERCENTUAL` exige percentual e `HORAS_FIXAS` exige horas fixas.
+- **Teto da categoria opcional** (V6): `teto_horas` nulo = sem limite na categoria (o limite da carga curricular continua valendo); quando informado, deve ser positivo. Os dois seminários ("Participação em seminários/simpósios em outras instituições" e "na Fatesg", "Sem restrição" no Anexo A) são sem limite. Monitoria Acadêmica e Projeto de Pesquisa/Iniciação Científica (limite "1" no regulamento = um comprovante de 30 h) mantêm teto 30. Nas telas e no extrato PDF, o teto nulo aparece como "Sem limite".
 
 ### Decisão e auditoria (RF07, RF12)
 - Ações (`AcaoAuditoria`): `APROVAR`, `REJEITAR` (justificativa obrigatória, senão 422) e `CANCELAR` (não altera status nem move arquivo, mas **registra log**).
@@ -118,7 +119,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - `GET /api/aluno/extrato` → extrato do próprio aluno (identificado pelo token, sem id na rota);
   - `GET /api/coordenacao/alunos/{alunoId}/extrato/csv` e `GET /api/aluno/extrato/csv` → mesmo extrato em CSV, com as mesmas regras de acesso e de 404.
   - Resposta `application/pdf` ou `text/csv;charset=UTF-8`, `Content-Disposition: attachment; filename="extrato-{matricula}-{yyyyMMdd}.pdf"` (ou `.csv`; sem matrícula: `extrato-aluno-{id}-…`) e `Cache-Control: no-store`. O CORS expõe `Content-Disposition` para o front-end ler o nome.
-- Conteúdo: dados do aluno (nome, matrícula, curso), resumo (carga exigida, horas aprovadas, saldo nunca negativo, % concluído, situação), horas por eixo (os três sempre presentes), horas por categoria (com teto) e todos os certificados em ordem de envio (data, categoria, status, horas só quando `APROVADO`, avaliador, justificativa). Rodapé com data de emissão e "Página X de Y"; cabeçalho da tabela repetido em cada página. Horas truncadas para baixo.
+- Conteúdo: dados do aluno (nome, matrícula, curso), resumo (carga exigida, horas aprovadas, saldo nunca negativo, % concluído, situação), horas por eixo (os três sempre presentes), horas por categoria (com teto, ou "Sem limite") e todos os certificados em ordem de envio (data, categoria, status, horas só quando `APROVADO`, avaliador, justificativa). Rodapé com data de emissão e "Página X de Y"; cabeçalho da tabela repetido em cada página. Horas truncadas para baixo.
 - Status no PDF e no CSV, para aluno e coordenação: `APROVADO` → "Aprovado", `REJEITADO` → "Rejeitado" e os demais (`ENVIADO`, `PROCESSANDO_OCR`, `AGUARDANDO_AUDITORIA`, `REVISAO_NECESSARIA`) → "Em análise". O extrato nunca mostra o motivo da revisão; o detalhe fica na triagem.
 - CSV (`ExtratoCsvGenerator`, escrito à mão, sem biblioteca): uma linha por certificado em ordem de envio, com as colunas Matrícula, Nome, Curso, Data de envio (`dd/MM/yyyy HH:mm`), Categoria, Eixo, Status, Horas aproveitadas (só quando `APROVADO`), Avaliador e Justificativa. Aluno sem certificados → só o cabeçalho. Compatível com o Excel em português: UTF-8 com BOM, separador `;`, CRLF e aspas (duplicadas internamente) em campos com `;`, aspas ou quebra de linha. Campos ausentes (curso, avaliador, justificativa) ficam vazios. Proteção contra injeção de fórmula: nos campos de texto (matrícula, nome, curso, categoria, avaliador, justificativa), valores que começam com `=`, `+`, `-`, `@`, tabulação ou `\r` recebem o prefixo `'`.
 - `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` e `ExtratoCsvGenerator` só escrevem, com os mesmos rótulos de status, eixo e situação (`RotulosExtrato`). Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
@@ -133,7 +134,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ## Funcionalidades por perfil
 
 ### Aluno (`/aluno`)
-- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria e botões "Extrato PDF" e "Extrato CSV" (RF13).
+- `dashboard`: barra de progresso (horas aprovadas × exigidas pelo curso), distribuição por categoria ("Xh de Yh" com barra; categoria sem limite mostra "Xh · sem limite", sem barra) e botões "Extrato PDF" e "Extrato CSV" (RF13).
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
   - Status simplificado (`statusAlunoLabel`, `statusAlunoBadgeClass` e `mensagemRevisaoAluno` em `status.util.ts`): todo status não decidido aparece como "Em análise", com o mesmo badge. O motivo da revisão não é exibido, exceto `DIVERGENCIA_DADOS_ALUNO` enquanto em análise ("O nome no certificado não confere com o seu cadastro."). Como o `motivoRevisao` não é apagado na decisão, a mensagem é filtrada pelo status. As telas da coordenação continuam com `statusLabel`/`motivoRevisaoLabel` detalhados.
@@ -144,7 +145,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
 - `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
 - `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
-- `categorias`: CRUD com busca, filtros, modal e ativar/desativar.
+- `categorias`: CRUD com busca, filtros, modal e ativar/desativar. No modal, "Sem limite na categoria" desabilita o teto e envia `tetoHoras: null`.
 - `cursos`: carga horária complementar exigida.
 
 ### Ainda não implementado
@@ -168,10 +169,10 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 216 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 230 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 67 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 75 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
