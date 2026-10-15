@@ -19,6 +19,7 @@ import br.edu.tcc.atividades.dto.response.CategoriaResponse;
 import br.edu.tcc.atividades.dto.response.DashboardAlunoResponse;
 import br.edu.tcc.atividades.dto.response.DocumentoResponse;
 import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
+import br.edu.tcc.atividades.service.AlunoDashboardService;
 import br.edu.tcc.atividades.service.CategoriaAtividadeService;
 import br.edu.tcc.atividades.service.CertificadoService;
 import br.edu.tcc.atividades.service.extrato.ExtratoService;
@@ -31,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 public class AlunoController {
 
     private final CertificadoService certificadoService;
+    private final AlunoDashboardService alunoDashboardService;
     private final CategoriaAtividadeService categoriaAtividadeService;
     private final ExtratoService extratoService;
 
@@ -55,7 +57,7 @@ public class AlunoController {
 
     @GetMapping("/dashboard")
     public ResponseEntity<DashboardAlunoResponse> dashboard(Authentication authentication) {
-        return ResponseEntity.ok(certificadoService.dashboard(authentication.getName()));
+        return ResponseEntity.ok(alunoDashboardService.dashboard(authentication.getName()));
     }
 
     @GetMapping("/certificados/{id}/documento")

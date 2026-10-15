@@ -32,7 +32,9 @@ import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.EixoAcademico;
 import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
+import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
 import br.edu.tcc.atividades.domain.enums.Role;
+import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.domain.enums.TipoNotificacao;
 import br.edu.tcc.atividades.dto.request.UploadCertificadoRequest;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
@@ -241,9 +243,34 @@ class CertificadoIntegrationTest {
 
     @Test
     void dashboard_deveRetornarProgressoDoAluno() throws Exception {
+        protocoloRepository.save(Protocolo.builder()
+            .aluno(aluno)
+            .categoria(categoria)
+            .status(StatusProtocolo.APROVADO)
+            .cargaHorariaAproveitada(new BigDecimal("40.00"))
+            .build());
+        protocoloRepository.save(Protocolo.builder()
+            .aluno(aluno)
+            .categoria(categoria)
+            .status(StatusProtocolo.REVISAO_NECESSARIA)
+            .motivoRevisao(MotivoRevisao.BAIXA_CONFIANCA_OCR)
+            .build());
+
         mockMvc.perform(get("/api/aluno/dashboard").header("Authorization", "Bearer " + tokenAluno))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.cargaHorariaComplementarExigida").value(200));
+            .andExpect(jsonPath("$.cargaHorariaComplementarExigida").value(200))
+            .andExpect(jsonPath("$.totalHorasAproveitadas").value(40))
+            .andExpect(jsonPath("$.percentualConcluido").value(20))
+            .andExpect(jsonPath("$.situacao").value("PENDENTE"))
+            .andExpect(jsonPath("$.horasPorEixo.length()").value(3))
+            .andExpect(jsonPath("$.horasPorEixo[2].eixo").value("EXTENSAO"))
+            .andExpect(jsonPath("$.horasPorEixo[2].horasAproveitadas").value(40))
+            .andExpect(jsonPath("$.distribuicaoPorCategoria").doesNotExist())
+            .andExpect(jsonPath("$.categorias[?(@.nome == 'Monitoria')].horasAproveitadas").value(40))
+            .andExpect(jsonPath("$.categorias[?(@.nome == 'Monitoria')].horasRestantes").value(60))
+            .andExpect(jsonPath("$.categorias[?(@.nome == 'Monitoria')].emAnalise").value(1))
+            .andExpect(jsonPath("$.categorias[?(@.nome == 'Monitoria')].limiteAtingido").value(false))
+            .andExpect(jsonPath("$.categorias[?(@.nome == 'Monitoria')].motivoRevisao").doesNotExist());
     }
 
     private MockMultipartFile arquivoTeste() {

@@ -1,6 +1,7 @@
 import {
   AcaoAuditoria,
   EixoAcademico,
+  FaixaProgresso,
   ModoCalculoCategoria,
   MotivoRevisao,
   Role,
@@ -115,17 +116,54 @@ export interface TriagemItemResponse {
   avaliadoPorNome: string | null;
 }
 
-export interface HorasPorCategoriaResponse {
-  categoriaNome: string;
+export interface HorasPorEixoResponse {
+  eixo: EixoAcademico;
   horasAproveitadas: number;
+}
+
+export interface CategoriaProgressoResponse {
+  categoriaId: number;
+  nome: string;
+  eixo: EixoAcademico;
   tetoHoras: number | null;
+  horasAproveitadas: number;
+  horasRestantes: number | null;
+  limiteAtingido: boolean;
+  limiteComprovantes: number | null;
+  emAnalise: number;
+  ativa: boolean;
 }
 
 export interface DashboardAlunoResponse {
   cargaHorariaComplementarExigida: number;
   totalHorasAproveitadas: number;
   percentualConcluido: number;
-  distribuicaoPorCategoria: HorasPorCategoriaResponse[];
+  situacao: SituacaoAluno;
+  horasPorEixo: HorasPorEixoResponse[];
+  categorias: CategoriaProgressoResponse[];
+}
+
+export interface AlunosPorFaixaResponse {
+  faixa: FaixaProgresso;
+  quantidade: number;
+}
+
+export interface CategoriaMaisUsadaResponse {
+  categoriaId: number;
+  nome: string;
+  ativa: boolean;
+  horasAprovadas: number;
+}
+
+export interface EnviosPorMesResponse {
+  ano: number;
+  mes: number;
+  quantidade: number;
+}
+
+export interface RevisoesPorMotivoResponse {
+  motivo: MotivoRevisao;
+  quantidade: number;
 }
 
 export interface DashboardCoordenadorResponse {
@@ -135,6 +173,11 @@ export interface DashboardCoordenadorResponse {
   totalRejeitados: number;
   totalAlunosAptos: number;
   totalAlunosPendentes: number;
+  alunosPorFaixa: AlunosPorFaixaResponse[];
+  categoriasMaisUsadas: CategoriaMaisUsadaResponse[];
+  enviosPorMes: EnviosPorMesResponse[];
+  totalDiretoAuditoria: number;
+  revisoesPorMotivo: RevisoesPorMotivoResponse[];
 }
 
 export interface SugestaoAproveitamentoResponse {

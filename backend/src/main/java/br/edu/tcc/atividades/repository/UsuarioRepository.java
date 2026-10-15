@@ -1,5 +1,6 @@
 package br.edu.tcc.atividades.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -9,8 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
-import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.dto.response.AlunoResumoResponse;
+import br.edu.tcc.atividades.repository.projection.QuantidadePorFaixa;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
@@ -35,11 +36,21 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     boolean existsByEmail(String email);
 
-    long countByRole(Role role);
-
-    @Query("select count(u) from Usuario u left join u.curso c "
-        + "where u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO and " + CONDICAO_APTO)
-    long contarAlunosAptos();
+    @Query(value = "select faixa, count(*) as quantidade from ("
+        + "select case "
+        + "when c.id is null or c.carga_horaria_complementar_exigida <= 0 then 'SEM_CARGA_DEFINIDA' "
+        + "when h.horas >= c.carga_horaria_complementar_exigida then 'CONCLUIDO' "
+        + "when h.horas * 100 < c.carga_horaria_complementar_exigida * 25 then 'DE_0_A_25' "
+        + "when h.horas * 100 < c.carga_horaria_complementar_exigida * 50 then 'DE_25_A_50' "
+        + "when h.horas * 100 < c.carga_horaria_complementar_exigida * 75 then 'DE_50_A_75' "
+        + "else 'DE_75_A_100' end as faixa "
+        + "from usuario u "
+        + "left join curso c on c.id = u.curso_id "
+        + "cross join lateral (select floor(coalesce(sum(p.carga_horaria_aproveitada), 0)) as horas from protocolo p "
+        + "where p.aluno_id = u.id and p.status = 'APROVADO') h "
+        + "where u.role = 'ROLE_ALUNO') alunos "
+        + "group by faixa", nativeQuery = true)
+    List<QuantidadePorFaixa> contarAlunosPorFaixaDeProgresso();
 
     @Query("select u from Usuario u left join fetch u.curso "
         + "where u.id = :id and u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO")

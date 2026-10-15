@@ -1,14 +1,25 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 
 import { DashboardService } from '../../../core/services/dashboard.service';
 import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
-import { DashboardAlunoResponse } from '../../../core/models/dto';
+import { CategoriaProgressoResponse, DashboardAlunoResponse } from '../../../core/models/dto';
+import { EixoAcademico, SituacaoAluno } from '../../../core/models/enums';
+import { EIXOS_ORDENADOS, eixoLabel } from '../../../shared/utils/eixo.util';
+import { CategoriaProgressoComponent } from './categoria-progresso.component';
+
+interface GrupoEixo {
+  eixo: EixoAcademico;
+  label: string;
+  horas: number;
+  categorias: CategoriaProgressoResponse[];
+}
 
 @Component({
   selector: 'app-dashboard-aluno',
   standalone: true,
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, RouterLink, CategoriaProgressoComponent],
   template: `
     <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -39,6 +50,21 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
 
     @if (dashboard(); as d) {
       <div class="rounded-2xl bg-white p-6 shadow-sm">
+        @if (concluida()) {
+          <div
+            data-testid="carga-concluida"
+            class="mb-4 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700"
+          >
+            <svg class="h-5 w-5 flex-none" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path
+                fill-rule="evenodd"
+                d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0Z"
+                clip-rule="evenodd"
+              />
+            </svg>
+            Carga horária concluída
+          </div>
+        }
         <div class="mb-2 flex items-baseline justify-between">
           <span class="text-sm font-medium text-slate-700">Horas validadas</span>
           <span class="text-sm text-slate-500"
@@ -47,39 +73,56 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
         </div>
         <div class="h-4 w-full overflow-hidden rounded-full bg-slate-100">
           <div
-            class="h-full rounded-full bg-blue-600 transition-all"
+            data-testid="barra-progresso-geral"
+            class="h-full rounded-full transition-all"
+            [class]="concluida() ? 'bg-emerald-500' : 'bg-blue-600'"
             [style.width.%]="percentualLimitado()"
           ></div>
         </div>
-        <p class="mt-2 text-right text-xs font-semibold text-blue-700">{{ d.percentualConcluido | number: '1.0-0' }}% concluído</p>
+        <p class="mt-2 text-right text-xs font-semibold" [class]="concluida() ? 'text-emerald-700' : 'text-blue-700'">
+          {{ d.percentualConcluido | number: '1.0-0' }}% concluído
+        </p>
+        @if (d.totalHorasAproveitadas === 0) {
+          <p data-testid="sem-horas" class="mt-3 text-sm text-slate-500">
+            Você ainda não tem horas validadas.
+            <a routerLink="/aluno/upload" class="font-medium text-blue-600 hover:underline">Envie um certificado</a>.
+          </p>
+        }
       </div>
 
       <div class="mt-6 rounded-2xl bg-white p-6 shadow-sm">
-        <h2 class="mb-4 text-sm font-semibold text-slate-700">Distribuição por categoria</h2>
+        <h2 class="text-sm font-semibold text-slate-700">Horas por eixo</h2>
+        <p class="mb-4 text-xs text-slate-500">Apenas informativo: os eixos não têm limite próprio.</p>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          @for (eixo of gruposPorEixo(); track eixo.eixo) {
+            <div data-testid="resumo-eixo" class="rounded-xl bg-slate-50 px-4 py-3">
+              <p class="text-xs font-medium uppercase tracking-wide text-slate-500">{{ eixo.label }}</p>
+              <p class="mt-1 text-2xl font-semibold text-slate-800">{{ eixo.horas | number: '1.0-0' }}h</p>
+            </div>
+          }
+        </div>
+      </div>
 
-        @if (d.distribuicaoPorCategoria.length === 0) {
-          <p class="text-sm text-slate-500">Nenhuma hora aprovada ainda.</p>
+      <div class="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+        <h2 class="mb-4 text-sm font-semibold text-slate-700">Progresso por categoria</h2>
+
+        @if (d.categorias.length === 0) {
+          <p class="text-sm text-slate-500">Nenhuma categoria disponível.</p>
         } @else {
-          <div class="flex flex-col gap-3">
-            @for (item of d.distribuicaoPorCategoria; track item.categoriaNome) {
-              <div data-testid="distribuicao-categoria">
-                <div class="mb-1 flex items-baseline justify-between text-xs text-slate-600">
-                  <span>{{ item.categoriaNome }}</span>
-                  @if (item.tetoHoras === null) {
-                    <span>{{ item.horasAproveitadas | number: '1.0-0' }}h · sem limite</span>
-                  } @else {
-                    <span>{{ item.horasAproveitadas | number: '1.0-0' }}h de {{ item.tetoHoras }}h</span>
-                  }
-                </div>
-                @if (item.tetoHoras !== null) {
-                  <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      class="h-full rounded-full bg-emerald-500"
-                      [style.width.%]="larguraProporcionalAoTeto(item.horasAproveitadas, item.tetoHoras)"
-                    ></div>
+          <div class="flex flex-col gap-6">
+            @for (eixo of gruposPorEixo(); track eixo.eixo) {
+              @if (eixo.categorias.length > 0) {
+                <section data-testid="grupo-eixo">
+                  <h3 class="mb-3 border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    {{ eixo.label }}
+                  </h3>
+                  <div class="flex flex-col gap-3">
+                    @for (categoria of eixo.categorias; track categoria.categoriaId) {
+                      <app-categoria-progresso [categoria]="categoria" />
+                    }
                   </div>
-                }
-              </div>
+                </section>
+              }
             }
           </div>
         }
@@ -102,6 +145,21 @@ export class DashboardAlunoComponent implements OnInit {
     return Math.min(100, Math.max(0, d.percentualConcluido));
   });
 
+  protected readonly concluida = computed(() => this.dashboard()?.situacao === SituacaoAluno.APTO);
+
+  protected readonly gruposPorEixo = computed<GrupoEixo[]>(() => {
+    const d = this.dashboard();
+    if (!d) {
+      return [];
+    }
+    return EIXOS_ORDENADOS.map((eixo) => ({
+      eixo,
+      label: eixoLabel(eixo),
+      horas: d.horasPorEixo.find((item) => item.eixo === eixo)?.horasAproveitadas ?? 0,
+      categorias: d.categorias.filter((categoria) => categoria.eixo === eixo),
+    }));
+  });
+
   private readonly dashboardService = inject(DashboardService);
   private readonly extratoService = inject(ExtratoService);
 
@@ -120,12 +178,5 @@ export class DashboardAlunoComponent implements OnInit {
     const concluir = () => this.baixandoExtrato.set(null);
     const download = formato === 'pdf' ? this.extratoService.baixarMeuExtrato() : this.extratoService.baixarMeuExtratoCsv();
     download.subscribe({ complete: concluir, error: concluir });
-  }
-
-  protected larguraProporcionalAoTeto(horasAproveitadas: number, tetoHoras: number): number {
-    if (!tetoHoras) {
-      return 0;
-    }
-    return Math.min((horasAproveitadas / tetoHoras) * 100, 100);
   }
 }

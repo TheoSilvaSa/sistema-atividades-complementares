@@ -53,3 +53,12 @@ export enum SituacaoAluno {
   APTO = 'APTO',
   PENDENTE = 'PENDENTE',
 }
+
+export enum FaixaProgresso {
+  DE_0_A_25 = 'DE_0_A_25',
+  DE_25_A_50 = 'DE_25_A_50',
+  DE_50_A_75 = 'DE_50_A_75',
+  DE_75_A_100 = 'DE_75_A_100',
+  CONCLUIDO = 'CONCLUIDO',
+  SEM_CARGA_DEFINIDA = 'SEM_CARGA_DEFINIDA',
+}

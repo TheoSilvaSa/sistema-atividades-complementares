@@ -1,11 +1,8 @@
 package br.edu.tcc.atividades.service;
 
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -19,9 +16,7 @@ import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.MotivoRevisao;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
-import br.edu.tcc.atividades.dto.response.DashboardAlunoResponse;
 import br.edu.tcc.atividades.dto.response.DocumentoResponse;
-import br.edu.tcc.atividades.dto.response.HorasPorCategoriaResponse;
 import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
 import br.edu.tcc.atividades.exception.DuplicidadeDocumentoException;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
@@ -115,30 +110,6 @@ public class CertificadoService {
         return protocoloRepository.findByAlunoIdOrderByDataEnvioDesc(aluno.getId()).stream()
             .map(ProtocoloMapper::toResponse)
             .toList();
-    }
-
-    @Transactional(readOnly = true)
-    public DashboardAlunoResponse dashboard(String emailAluno) {
-        Usuario aluno = buscarAluno(emailAluno);
-        if (aluno.getCurso() == null) {
-            throw new RegraNegocioException("Aluno '" + aluno.getNome() + "' não possui curso vinculado.");
-        }
-
-        Integer cargaHorariaComplementarExigida = aluno.getCurso().getCargaHorariaComplementarExigida();
-        BigDecimal totalAproveitado = Objects.requireNonNullElse(
-                protocoloRepository.somarHorasAprovadasPorAluno(aluno.getId(), StatusProtocolo.APROVADO), BigDecimal.ZERO)
-            .setScale(0, RoundingMode.FLOOR);
-
-        BigDecimal percentualConcluido = cargaHorariaComplementarExigida == null || cargaHorariaComplementarExigida <= 0
-            ? BigDecimal.ZERO
-            : totalAproveitado.multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(cargaHorariaComplementarExigida), 0, RoundingMode.FLOOR);
-
-        List<HorasPorCategoriaResponse> distribuicaoPorCategoria = Objects.requireNonNullElse(
-            protocoloRepository.somarHorasAprovadasPorCategoriaAgrupado(aluno.getId(), StatusProtocolo.APROVADO), List.of());
-
-        return new DashboardAlunoResponse(
-            cargaHorariaComplementarExigida, totalAproveitado, percentualConcluido, distribuicaoPorCategoria);
     }
 
     @Transactional(readOnly = true)
