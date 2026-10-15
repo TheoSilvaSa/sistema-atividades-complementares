@@ -183,6 +183,34 @@ class RegraPadraoAproveitamentoStrategyTest {
     }
 
     @Test
+    void calcular_semTetoNaoDeveLimitarPeloAcumuladoNaCategoria() {
+        // "Participação em seminários/simpósios na Fatesg" — sem restrição, mín 2h, máx 4h, computa 2h fixas.
+        CategoriaAtividade categoria = categoriaHorasFixas(null, BigDecimal.valueOf(2), 2, 4);
+
+        ResultadoCalculoCategoria resultado = strategy.calcular(
+            new ContextoCalculoAproveitamento(4, categoria, BigDecimal.valueOf(150), BigDecimal.valueOf(150), 200));
+
+        assertThat(resultado.horasAproveitaveis()).isEqualByComparingTo("2");
+        assertThat(resultado.tetoCategoriaExcedido()).isFalse();
+        assertThat(resultado.abaixoDoPiso()).isFalse();
+    }
+
+    @Test
+    void calcular_semTetoDeveManterPisoEMaximoDoComprovante() {
+        CategoriaAtividade categoria = categoriaPercentual(null, "25.00", 10, 200);
+
+        ResultadoCalculoCategoria abaixoDoPiso = strategy.calcular(
+            new ContextoCalculoAproveitamento(9, categoria, BigDecimal.ZERO, BigDecimal.ZERO, 200));
+        ResultadoCalculoCategoria acimaDoMaximo = strategy.calcular(
+            new ContextoCalculoAproveitamento(300, categoria, BigDecimal.valueOf(500), BigDecimal.ZERO, 200));
+
+        assertThat(abaixoDoPiso.abaixoDoPiso()).isTrue();
+        assertThat(abaixoDoPiso.horasAproveitaveis()).isEqualByComparingTo("0");
+        assertThat(acimaDoMaximo.horasAproveitaveis()).isEqualByComparingTo("50");
+        assertThat(acimaDoMaximo.tetoCategoriaExcedido()).isFalse();
+    }
+
+    @Test
     void calcular_deveRetornarAbaixoDoPisoQuandoCargaLidaForNula() {
         CategoriaAtividade categoria = categoriaPercentual(100, "50.00", null, null);
 
@@ -193,7 +221,7 @@ class RegraPadraoAproveitamentoStrategyTest {
         assertThat(resultado.horasAproveitaveis()).isEqualByComparingTo("0.00");
     }
 
-    private CategoriaAtividade categoriaPercentual(int tetoHoras, String percentual, Integer horasMinimas, Integer horasMaximas) {
+    private CategoriaAtividade categoriaPercentual(Integer tetoHoras, String percentual, Integer horasMinimas, Integer horasMaximas) {
         return CategoriaAtividade.builder()
             .id(1L)
             .nome("Monitoria")
@@ -207,7 +235,7 @@ class RegraPadraoAproveitamentoStrategyTest {
             .build();
     }
 
-    private CategoriaAtividade categoriaHorasFixas(int tetoHoras, BigDecimal horasFixas, Integer horasMinimas, Integer horasMaximas) {
+    private CategoriaAtividade categoriaHorasFixas(Integer tetoHoras, BigDecimal horasFixas, Integer horasMinimas, Integer horasMaximas) {
         return CategoriaAtividade.builder()
             .id(2L)
             .nome("Seminário Fatesg")

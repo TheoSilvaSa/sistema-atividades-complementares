@@ -65,6 +65,19 @@ class CategoriaAtividadeFatesgSeedTest {
     }
 
     @Test
+    void projetoDePesquisaDeveManterTetoDe30h() {
+        CategoriaAtividade categoria = buscarPorNome("Participação em Projeto de Pesquisa / Iniciação Científica");
+
+        assertThat(categoria.getTetoHoras()).isEqualTo(30);
+    }
+
+    @Test
+    void seminariosDevemSerSemLimiteNaCategoria() {
+        assertThat(buscarPorNome("Participação em seminários/simpósios em outras instituições").getTetoHoras()).isNull();
+        assertThat(buscarPorNome("Participação em seminários/simpósios na Fatesg").getTetoHoras()).isNull();
+    }
+
+    @Test
     void cursosMinicursosNoSenaiFatesgDeveSerPercentualDe25PorCento() {
         CategoriaAtividade categoria = buscarPorNome("Cursos/Minicursos no SENAI / Fatesg");
 

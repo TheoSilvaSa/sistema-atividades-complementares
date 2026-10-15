@@ -17,7 +17,6 @@ public record CategoriaRequest(
     @Size(max = 150, message = "Nome deve ter no máximo 150 caracteres")
     String nome,
 
-    @NotNull(message = "Teto de horas é obrigatório")
     @Positive(message = "Teto de horas deve ser positivo")
     Integer tetoHoras,
 

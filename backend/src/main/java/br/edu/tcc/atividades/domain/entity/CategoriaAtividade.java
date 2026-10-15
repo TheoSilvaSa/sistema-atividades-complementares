@@ -37,7 +37,7 @@ public class CategoriaAtividade {
     @Column(nullable = false, unique = true, length = 150)
     private String nome;
 
-    @Column(name = "teto_horas", nullable = false)
+    @Column(name = "teto_horas")
     private Integer tetoHoras;
 
     @Enumerated(EnumType.STRING)

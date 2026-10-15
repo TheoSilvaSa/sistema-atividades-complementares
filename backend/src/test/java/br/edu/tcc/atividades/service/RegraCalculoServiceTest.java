@@ -87,6 +87,46 @@ class RegraCalculoServiceTest {
     }
 
     @Test
+    void calcular_categoriaSemTetoNaoDeveLimitarNemSinalizarTetoExcedido() {
+        mockarCategoria(categoria(null, "50.00", true));
+        mockarAluno(aluno(200));
+        mockarAcumulados(BigDecimal.valueOf(150), BigDecimal.valueOf(150));
+
+        SugestaoAproveitamentoResponse resposta = regraCalculoService.calcular(ALUNO_ID, CATEGORIA_ID, 20);
+
+        assertThat(resposta.statusPreliminar()).isEqualTo(StatusPreliminarSugestao.SUGERIDO_APROVADO);
+        assertThat(resposta.horasAproveitaveisSugeridas()).isEqualByComparingTo("10");
+        assertThat(resposta.saldoRestanteCategoria()).isNull();
+        assertThat(resposta.saldoRestanteCurso()).isEqualByComparingTo("40");
+    }
+
+    @Test
+    void calcular_categoriaSemTetoDeveRespeitarSaldoDaCargaCurricular() {
+        mockarCategoria(categoria(null, "50.00", true));
+        mockarAluno(aluno(200));
+        mockarAcumulados(BigDecimal.valueOf(195), BigDecimal.valueOf(195));
+
+        SugestaoAproveitamentoResponse resposta = regraCalculoService.calcular(ALUNO_ID, CATEGORIA_ID, 20);
+
+        assertThat(resposta.statusPreliminar()).isEqualTo(StatusPreliminarSugestao.SUGERIDO_APROVADO);
+        assertThat(resposta.horasAproveitaveisSugeridas()).isEqualByComparingTo("5");
+        assertThat(resposta.saldoRestanteCategoria()).isNull();
+        assertThat(resposta.saldoRestanteCurso()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void calcular_categoriaSemTetoDeveSinalizarCargaCurricularAtingida() {
+        mockarCategoria(categoria(null, "50.00", true));
+        mockarAluno(aluno(200));
+        mockarAcumulados(BigDecimal.valueOf(200), BigDecimal.valueOf(200));
+
+        SugestaoAproveitamentoResponse resposta = regraCalculoService.calcular(ALUNO_ID, CATEGORIA_ID, 20);
+
+        assertThat(resposta.statusPreliminar()).isEqualTo(StatusPreliminarSugestao.CARGA_CURRICULAR_ATINGIDA);
+        assertThat(resposta.horasAproveitaveisSugeridas()).isEqualByComparingTo("0");
+    }
+
+    @Test
     void calcular_deveLancarExcecaoParaCategoriaInativa() {
         mockarCategoria(categoria(100, "50.00", false));
 
@@ -194,7 +234,7 @@ class RegraCalculoServiceTest {
             .thenReturn(acumuladoCurso);
     }
 
-    private CategoriaAtividade categoria(int tetoHoras, String percentual, boolean ativa) {
+    private CategoriaAtividade categoria(Integer tetoHoras, String percentual, boolean ativa) {
         return CategoriaAtividade.builder()
             .id(CATEGORIA_ID)
             .nome("Monitoria")
@@ -206,7 +246,7 @@ class RegraCalculoServiceTest {
             .build();
     }
 
-    private CategoriaAtividade categoriaHorasFixas(int tetoHoras, int horasMinimas, BigDecimal horasFixas) {
+    private CategoriaAtividade categoriaHorasFixas(Integer tetoHoras, int horasMinimas, BigDecimal horasFixas) {
         return CategoriaAtividade.builder()
             .id(CATEGORIA_ID)
             .nome("Monitoria Acadêmica")
