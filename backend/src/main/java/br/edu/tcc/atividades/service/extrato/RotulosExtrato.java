@@ -25,6 +25,10 @@ final class RotulosExtrato {
         };
     }
 
+    static String rotuloTeto(Integer tetoHoras) {
+        return tetoHoras == null ? "Sem limite" : tetoHoras + " h";
+    }
+
     static String rotulo(SituacaoAluno situacao) {
         return switch (situacao) {
             case APTO -> "Apto";

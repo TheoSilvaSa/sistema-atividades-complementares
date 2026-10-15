@@ -138,7 +138,14 @@ import { CategoriaSelectComponent } from '../../../shared/components/categoria-s
                     {{ statusPreliminarLabel(s.statusPreliminar) }}
                   </p>
                   <p class="mt-1 text-slate-600">Horas sugeridas: <strong>{{ s.horasAproveitaveisSugeridas | number: '1.0-0' }}h</strong></p>
-                  <p class="text-slate-600">Saldo restante na categoria: {{ s.saldoRestanteCategoria | number: '1.0-0' }}h</p>
+                  <p class="text-slate-600" data-testid="saldo-categoria">
+                    Saldo restante na categoria:
+                    @if (s.saldoRestanteCategoria === null) {
+                      Sem limite
+                    } @else {
+                      {{ s.saldoRestanteCategoria | number: '1.0-0' }}h
+                    }
+                  </p>
                   <p class="text-slate-600">Saldo restante no curso: {{ s.saldoRestanteCurso | number: '1.0-0' }}h</p>
                 </div>
               }

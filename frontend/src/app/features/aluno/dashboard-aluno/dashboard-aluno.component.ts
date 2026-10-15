@@ -62,17 +62,23 @@ import { DashboardAlunoResponse } from '../../../core/models/dto';
         } @else {
           <div class="flex flex-col gap-3">
             @for (item of d.distribuicaoPorCategoria; track item.categoriaNome) {
-              <div>
+              <div data-testid="distribuicao-categoria">
                 <div class="mb-1 flex items-baseline justify-between text-xs text-slate-600">
                   <span>{{ item.categoriaNome }}</span>
-                  <span>{{ item.horasAproveitadas | number: '1.0-0' }}h de {{ item.tetoHoras }}h</span>
+                  @if (item.tetoHoras === null) {
+                    <span>{{ item.horasAproveitadas | number: '1.0-0' }}h · sem limite</span>
+                  } @else {
+                    <span>{{ item.horasAproveitadas | number: '1.0-0' }}h de {{ item.tetoHoras }}h</span>
+                  }
                 </div>
-                <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    class="h-full rounded-full bg-emerald-500"
-                    [style.width.%]="larguraProporcionalAoTeto(item.horasAproveitadas, item.tetoHoras)"
-                  ></div>
-                </div>
+                @if (item.tetoHoras !== null) {
+                  <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      class="h-full rounded-full bg-emerald-500"
+                      [style.width.%]="larguraProporcionalAoTeto(item.horasAproveitadas, item.tetoHoras)"
+                    ></div>
+                  </div>
+                }
               </div>
             }
           </div>

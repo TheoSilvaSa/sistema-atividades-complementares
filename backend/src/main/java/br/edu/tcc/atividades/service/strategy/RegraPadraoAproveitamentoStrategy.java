@@ -14,7 +14,7 @@ import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
  * 1. Piso: carga lida abaixo de categoria.horasMinimasComprovante -> 0h, sem seguir adiante.
  * 2. Teto do comprovante: a carga elegível é limitada a categoria.horasMaximasComprovante.
  * 3. Cálculo: percentual sobre a carga elegível, ou o valor fixo da categoria.
- * 4. Teto da categoria: limitado ao saldo restante (teto - acumulado).
+ * 4. Teto da categoria: limitado ao saldo restante (teto - acumulado); categoria sem teto pula este passo.
  */
 @Component
 public class RegraPadraoAproveitamentoStrategy implements RegraAproveitamentoStrategy {
@@ -39,6 +39,10 @@ public class RegraPadraoAproveitamentoStrategy implements RegraAproveitamentoStr
         BigDecimal horasCalculadas = categoria.getModoCalculo() == ModoCalculoCategoria.HORAS_FIXAS
             ? categoria.getHorasFixasPorComprovante().setScale(0, RoundingMode.FLOOR)
             : cargaElegivel.multiply(categoria.getPercentualAproveitamento()).divide(CEM, 0, RoundingMode.FLOOR);
+
+        if (categoria.getTetoHoras() == null) {
+            return new ResultadoCalculoCategoria(horasCalculadas, false, false);
+        }
 
         BigDecimal tetoCategoria = BigDecimal.valueOf(categoria.getTetoHoras());
         BigDecimal saldoTetoCategoria = tetoCategoria

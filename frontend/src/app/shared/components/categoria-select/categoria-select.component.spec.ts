@@ -44,6 +44,18 @@ const CATEGORIAS: CategoriaResponse[] = [
     horasMaximasComprovante: null,
     ativa: true,
   },
+  {
+    id: 4,
+    nome: 'Seminários na Fatesg',
+    tetoHoras: null,
+    eixoAcademico: EixoAcademico.ENSINO,
+    modoCalculo: ModoCalculoCategoria.HORAS_FIXAS,
+    percentualAproveitamento: null,
+    horasFixasPorComprovante: 2,
+    horasMinimasComprovante: 2,
+    horasMaximasComprovante: 4,
+    ativa: true,
+  },
 ];
 
 @Component({
@@ -158,6 +170,15 @@ describe('CategoriaSelectComponent', () => {
 
     expect(botao().textContent).toContain('Doação de sangue');
   }));
+
+  it('deve mostrar "sem limite" no detalhe da categoria sem teto e o teto nas demais', () => {
+    abrirDropdown();
+
+    const textos = opcoes().map((el) => el.textContent ?? '');
+    expect(textos[3]).toContain('2h fixas · sem limite');
+    expect(textos[3]).not.toContain('null');
+    expect(textos[1]).toContain('5h fixas · teto 5h');
+  });
 
   it('deve fechar o dropdown ao pressionar Escape', () => {
     abrirDropdown();

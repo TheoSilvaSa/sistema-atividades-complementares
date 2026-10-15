@@ -74,11 +74,13 @@ public class RegraCalculoService {
         StatusPreliminarSugestao status = determinarStatus(
             resultadoCategoria.abaixoDoPiso(), resultadoCategoria.tetoCategoriaExcedido(), cargaCurricularAtingida);
 
-        BigDecimal saldoRestanteCategoria = BigDecimal.valueOf(categoria.getTetoHoras())
-            .subtract(horasAcumuladasNaCategoria)
-            .subtract(horasAproveitaveisFinal)
-            .max(BigDecimal.ZERO)
-            .setScale(0, RoundingMode.FLOOR);
+        BigDecimal saldoRestanteCategoria = categoria.getTetoHoras() == null
+            ? null
+            : BigDecimal.valueOf(categoria.getTetoHoras())
+                .subtract(horasAcumuladasNaCategoria)
+                .subtract(horasAproveitaveisFinal)
+                .max(BigDecimal.ZERO)
+                .setScale(0, RoundingMode.FLOOR);
         BigDecimal saldoRestanteCurso = BigDecimal.valueOf(cargaHorariaComplementarExigida)
             .subtract(horasAcumuladasTotalCurso)
             .subtract(horasAproveitaveisFinal)

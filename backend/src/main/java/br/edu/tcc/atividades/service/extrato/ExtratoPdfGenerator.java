@@ -1,6 +1,7 @@
 package br.edu.tcc.atividades.service.extrato;
 
 import static br.edu.tcc.atividades.service.extrato.RotulosExtrato.rotulo;
+import static br.edu.tcc.atividades.service.extrato.RotulosExtrato.rotuloTeto;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -141,7 +142,7 @@ public class ExtratoPdfGenerator {
             celula(tabela, linha.categoriaNome());
             celula(tabela, rotulo(linha.eixo()));
             celula(tabela, horas(linha.horas()));
-            celula(tabela, linha.tetoHoras() + " h");
+            celula(tabela, rotuloTeto(linha.tetoHoras()));
         });
         documento.add(tabela);
     }

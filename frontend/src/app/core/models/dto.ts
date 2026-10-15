@@ -35,7 +35,7 @@ export interface SimulacaoRecalculoRequest {
 
 export interface CategoriaRequest {
   nome: string;
-  tetoHoras: number;
+  tetoHoras: number | null;
   eixoAcademico: EixoAcademico;
   modoCalculo: ModoCalculoCategoria;
   percentualAproveitamento: number | null;
@@ -78,7 +78,7 @@ export interface CursoResponse {
 export interface CategoriaResponse {
   id: number;
   nome: string;
-  tetoHoras: number;
+  tetoHoras: number | null;
   eixoAcademico: EixoAcademico;
   modoCalculo: ModoCalculoCategoria;
   percentualAproveitamento: number | null;
@@ -118,7 +118,7 @@ export interface TriagemItemResponse {
 export interface HorasPorCategoriaResponse {
   categoriaNome: string;
   horasAproveitadas: number;
-  tetoHoras: number;
+  tetoHoras: number | null;
 }
 
 export interface DashboardAlunoResponse {
@@ -140,7 +140,7 @@ export interface DashboardCoordenadorResponse {
 export interface SugestaoAproveitamentoResponse {
   horasAproveitaveisSugeridas: number;
   statusPreliminar: StatusPreliminarSugestao;
-  saldoRestanteCategoria: number;
+  saldoRestanteCategoria: number | null;
   saldoRestanteCurso: number;
 }
 
