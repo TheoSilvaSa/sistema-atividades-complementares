@@ -133,6 +133,21 @@ class ExtratoServiceTest {
     }
 
     @Test
+    void montar_deveManterTetoNuloParaCategoriaSemLimite() {
+        Usuario aluno = aluno(1L, "Aluno", "2024001", 200);
+        when(protocoloRepository.somarHorasAprovadasPorAluno(1L, StatusProtocolo.APROVADO))
+            .thenReturn(new BigDecimal("20.00"));
+        when(protocoloRepository.somarHorasAprovadasPorCategoriaEEixo(1L, StatusProtocolo.APROVADO)).thenReturn(List.of(
+            new HorasPorCategoriaEixo("Seminários na Fatesg", EixoAcademico.ENSINO, new BigDecimal("20.00"), null)));
+        when(protocoloRepository.listarParaExtrato(1L)).thenReturn(List.of());
+
+        ExtratoAluno extrato = extratoService.montar(aluno);
+
+        assertThat(extrato.horasPorCategoria()).singleElement()
+            .satisfies(linha -> assertThat(linha.tetoHoras()).isNull());
+    }
+
+    @Test
     void montar_naoDeveGerarSaldoNegativoQuandoAlunoUltrapassaACarga() {
         Usuario aluno = aluno(1L, "Aluno", "2024001", 100);
         when(protocoloRepository.somarHorasAprovadasPorAluno(1L, StatusProtocolo.APROVADO))

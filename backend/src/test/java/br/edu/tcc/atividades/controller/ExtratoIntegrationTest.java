@@ -124,6 +124,30 @@ class ExtratoIntegrationTest {
     }
 
     @Test
+    void extratoDaCoordenacao_deveMostrarSemLimiteParaCategoriaSemTeto() throws Exception {
+        Curso curso = cursoRepository.save(Curso.builder()
+            .nome("Curso Sem Limite")
+            .cargaHorariaComplementarExigida(100)
+            .build());
+        CategoriaAtividade semLimite = categoriaAtividadeRepository.save(CategoriaAtividade.builder()
+            .nome("RF13 Seminário sem limite")
+            .eixoAcademico(EixoAcademico.ENSINO)
+            .modoCalculo(ModoCalculoCategoria.HORAS_FIXAS)
+            .horasFixasPorComprovante(new BigDecimal("2"))
+            .ativa(true)
+            .build());
+        Usuario alunoSeminario = salvarAluno("Aluno Seminário", "RF13E003", curso);
+        salvarProtocolo(alunoSeminario, semLimite, StatusProtocolo.APROVADO, new BigDecimal("2.00"), null);
+
+        byte[] pdf = mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato", alunoSeminario.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(textoDoPdf(pdf)).contains("RF13 Seminário sem limite Ensino 2 h Sem limite").doesNotContain("null");
+    }
+
+    @Test
     void extratoDaCoordenacao_deveRetornar404ParaIdInexistente() throws Exception {
         mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato", Long.MAX_VALUE)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))

@@ -64,6 +64,23 @@ class ExtratoPdfGeneratorTest {
     }
 
     @Test
+    void gerar_deveMostrarSemLimiteParaCategoriaSemTeto() throws IOException {
+        ExtratoAluno extrato = new ExtratoAluno("Aluno", "2024001", "Curso", 200, new BigDecimal("50"),
+            new BigDecimal("150"), new BigDecimal("25"), SituacaoAluno.PENDENTE, horasPorEixo(50, 0, 0),
+            List.of(
+                new ExtratoAluno.HorasCategoria("Seminários na Fatesg", EixoAcademico.ENSINO, new BigDecimal("20"), null),
+                new ExtratoAluno.HorasCategoria("Monitoria", EixoAcademico.ENSINO, new BigDecimal("30"), 30)),
+            List.of(), EMISSAO);
+
+        try (PDDocument documento = Loader.loadPDF(gerador.gerar(extrato))) {
+            String texto = textoNormalizado(documento, 1, 1);
+
+            assertThat(texto).contains("Seminários na Fatesg Ensino 20 h Sem limite", "Monitoria Ensino 30 h 30 h");
+            assertThat(texto).doesNotContain("null");
+        }
+    }
+
+    @Test
     void gerar_deveIndicarAusenciaDeCursoEDeCertificados() throws IOException {
         ExtratoAluno extrato = new ExtratoAluno("Aluna Sem Curso", null, null, null, BigDecimal.ZERO, null, null,
             SituacaoAluno.PENDENTE, horasPorEixo(0, 0, 0), List.of(), List.of(), EMISSAO);
