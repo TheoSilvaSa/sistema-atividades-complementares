@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -45,6 +46,7 @@ import jakarta.servlet.http.HttpServletRequest;
 class ProtocoloTriagemServiceTest {
 
     private static final Long PROTOCOLO_ID = 1L;
+    private static final Long DOCUMENTO_ID = 5L;
 
     private ProtocoloRepository protocoloRepository;
     private AuditoriaService auditoriaService;
@@ -52,6 +54,8 @@ class ProtocoloTriagemServiceTest {
     private DocumentoRepository documentoRepository;
     private RegraCalculoService regraCalculoService;
     private NotificacaoService notificacaoService;
+    private S3Service s3Service;
+    private ApplicationEventPublisher eventPublisher;
     private ProtocoloTriagemService protocoloTriagemService;
 
     @BeforeEach
@@ -60,14 +64,41 @@ class ProtocoloTriagemServiceTest {
         documentoRepository = mock(DocumentoRepository.class);
         usuarioRepository = mock(UsuarioRepository.class);
         CategoriaAtividadeRepository categoriaAtividadeRepository = mock(CategoriaAtividadeRepository.class);
-        S3Service s3Service = mock(S3Service.class);
+        s3Service = mock(S3Service.class);
         regraCalculoService = mock(RegraCalculoService.class);
         auditoriaService = mock(AuditoriaService.class);
         notificacaoService = mock(NotificacaoService.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
 
         protocoloTriagemService = new ProtocoloTriagemService(
-            protocoloRepository, documentoRepository, usuarioRepository,
-            categoriaAtividadeRepository, s3Service, regraCalculoService, auditoriaService, notificacaoService);
+            protocoloRepository, documentoRepository, usuarioRepository, categoriaAtividadeRepository,
+            s3Service, regraCalculoService, auditoriaService, notificacaoService, eventPublisher);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AcaoAuditoria.class, names = {"APROVAR", "REJEITAR"})
+    void decidir_devePublicarArquivamentoDoDocumentoSemMoverArquivoDentroDaTransacao(AcaoAuditoria acao) {
+        prepararDecisao();
+        when(regraCalculoService.calcular(any(), any(), any())).thenReturn(new SugestaoAproveitamentoResponse(
+            BigDecimal.TEN, StatusPreliminarSugestao.SUGERIDO_APROVADO, BigDecimal.TEN, BigDecimal.TEN));
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(acao, null, null, "Parecer"), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        verify(eventPublisher).publishEvent(new DocumentoDecididoEvent(
+            DOCUMENTO_ID, "a-processar/simulado.pdf", 2L, PROTOCOLO_ID, "hash", "pdf"));
+        verify(s3Service, never()).copiarParaProcessados(any(), any(), any(), any(), any());
+        verify(s3Service, never()).excluir(any());
+    }
+
+    @Test
+    void decidir_cancelar_naoDevePublicarArquivamentoDoDocumento() {
+        prepararDecisao();
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.CANCELAR, null, null, null), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -130,12 +161,13 @@ class ProtocoloTriagemServiceTest {
             .status(StatusProtocolo.AGUARDANDO_AUDITORIA)
             .cargaHorariaDeclarada(40)
             .build();
-        Documento documento = Documento.builder().protocolo(protocolo).path("a-processar/simulado.pdf")
+        Documento documento = Documento.builder().id(DOCUMENTO_ID).protocolo(protocolo).path("a-processar/simulado.pdf")
             .nomeArquivoOriginal("certificado.pdf").hashSha256("hash").build();
 
         when(protocoloRepository.findById(PROTOCOLO_ID)).thenReturn(Optional.of(protocolo));
         when(usuarioRepository.findByEmail("coordenador@teste.com")).thenReturn(Optional.of(coordenador));
         when(documentoRepository.findByProtocoloId(PROTOCOLO_ID)).thenReturn(Optional.of(documento));
+        when(s3Service.extrairExtensao("certificado.pdf")).thenReturn("pdf");
         return protocolo;
     }
 

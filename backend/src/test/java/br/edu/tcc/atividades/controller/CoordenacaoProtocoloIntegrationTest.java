@@ -2,6 +2,7 @@ package br.edu.tcc.atividades.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -144,7 +145,6 @@ class CoordenacaoProtocoloIntegrationTest {
         tokenCoordenador = jwtTokenProvider.gerarToken(coordenador.getEmail(), coordenador.getRole());
 
         when(s3Service.extrairExtensao(any())).thenReturn("pdf");
-        when(s3Service.moverParaProcessados(any(), any(), any(), any(), any())).thenReturn("processados/2026/1/1_hash.pdf");
     }
 
     @Test
@@ -201,7 +201,7 @@ class CoordenacaoProtocoloIntegrationTest {
     }
 
     @Test
-    void decisao_aprovar_deveAtualizarStatusMoverArquivoERegistrarAuditoria() throws Exception {
+    void decisao_aprovar_deveAtualizarStatusERegistrarAuditoriaSemMoverArquivoAntesDoCommit() throws Exception {
         DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, "Certificado válido");
 
         mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
@@ -212,7 +212,9 @@ class CoordenacaoProtocoloIntegrationTest {
             .andExpect(jsonPath("$.status").value("APROVADO"));
 
         assertThat(logAuditoriaRepository.findByProtocoloIdOrderByTimestampDesc(protocolo.getId())).hasSize(1);
-        verify(s3Service).moverParaProcessados(any(), any(), any(), any(), any());
+        assertThat(documentoRepository.findByProtocoloId(protocolo.getId())).get()
+            .extracting(Documento::getPath).isEqualTo("a-processar/simulado.pdf");
+        verify(s3Service, never()).copiarParaProcessados(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -249,7 +251,7 @@ class CoordenacaoProtocoloIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("AGUARDANDO_AUDITORIA"));
 
-        verify(s3Service, org.mockito.Mockito.never()).moverParaProcessados(any(), any(), any(), any(), any());
+        verify(s3Service, never()).copiarParaProcessados(any(), any(), any(), any(), any());
     }
 
     @Test
