@@ -20,7 +20,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 - Arquivos físicos ficam **somente** no S3. O PostgreSQL guarda o `path` do objeto, o `hash_sha256` e os metadados.
 - Prefixos:
   - `a-processar/`: arquivo recém-enviado, antes da decisão da coordenação;
-  - `processados/{ano}/{aluno_id}/{protocolo_id}_{hash}.{ext}`: destino após aprovar ou rejeitar (`moverParaProcessados`).
+  - `processados/{ano}/{aluno_id}/{protocolo_id}_{hash}.{ext}`: destino após aprovar ou rejeitar, gravado só depois do commit da decisão (ver Decisão e auditoria). O ano vem do `Clock`, no fuso `America/Sao_Paulo`.
 - Bucket privado (Block Public Access) com SSE-S3. O front-end acessa arquivos **apenas** por Presigned URL (expiração padrão de 300 s).
 - O hash SHA-256 é calculado antes do upload; `uk_documento_hash_sha256` impede reenvio do mesmo arquivo (HTTP 409).
 
@@ -56,10 +56,12 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - sem token, token malformado, assinado com outra chave ou expirado → **401** com `WWW-Authenticate: Bearer` (`ProblemDetailAuthenticationEntryPoint`). O `JwtAuthenticationFilter` não rejeita o token: só deixa de autenticar, e o entry point responde;
   - token válido em rota de outro perfil → **403** (`ProblemDetailAccessDeniedHandler`);
   - login com credenciais inválidas → **401** "Credenciais inválidas." (`GlobalExceptionHandler`).
-- No front-end, o `errorInterceptor` trata só o primeiro 401 (logout, toast e redirecionamento). Os seguintes, inclusive o do polling do sino, encontram o token já apagado e só repassam o erro. O destino é escolhido pela role da sessão (coordenador → `/coordenacao/login`, senão `/login`), com a URL atual como reserva.
-- **Melhorias futuras conhecidas:**
-  - o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido continua válido até expirar;
-  - a sessão no front-end não expira por timer: o logout só acontece no primeiro 401 recebido depois da expiração.
+- No front-end, o `SessaoService` encerra a sessão (logout, toast "Sua sessão expirou. Faça login novamente." e redirecionamento) em dois casos:
+  - quando o `exp` do JWT chega: há um timer, e o prazo é conferido também a cada navegação e quando a aba volta a ficar visível, porque o navegador atrasa os timers de abas em segundo plano. O token vencido encontrado ao abrir o app é mantido pelo `AuthService` (com `autenticado()` falso) e encerrado com o mesmo aviso na primeira navegação;
+  - no primeiro 401, que o `errorInterceptor` repassa ao serviço.
+
+  O serviço só age enquanto houver token, então o timer e os 401 seguintes (inclusive o do polling do sino) não repetem o aviso. O destino é escolhido pela role da sessão (coordenador → `/coordenacao/login`, senão `/login`), com a URL atual como reserva.
+- **Melhoria futura conhecida:** o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido continua válido até expirar.
 - Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
 - Não deixar valor padrão de segredo em `application.yml`. Segredo com default só nos arquivos do perfil `dev` ou `test`; em produção, `JWT_SECRET` vem sempre da variável de ambiente.
 
@@ -96,7 +98,13 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Ações (`AcaoAuditoria`): `APROVAR`, `REJEITAR` (justificativa obrigatória, senão 422) e `CANCELAR` (não altera status nem move arquivo, mas **registra log**).
 - `APROVAR`/`REJEITAR`: atualiza o protocolo, define o avaliador, move o arquivo para `processados/` e registra o log.
 - `log_auditoria` é append-only: `usuario_id`, `protocolo_id`, `acao_realizada`, `justificativa`, `ip_origem` (considera `X-Forwarded-For`) e `timestamp`.
-- **Melhoria futura conhecida:** em `decidir()`, o arquivo é movido no S3 (`moverParaProcessados`) antes do commit da transação. Se algo falhar depois disso (log de auditoria, notificação), o banco volta atrás, mas o objeto já está em `processados/`. A correção prevista é mover o arquivo só após o commit (`TransactionSynchronization.afterCommit`).
+- **Arquivamento no S3 após o commit:** `decidir()` não mexe no S3 nem no `path`; só publica o `DocumentoDecididoEvent`. O `ArquivamentoDocumentoListener` (`@TransactionalEventListener(AFTER_COMMIT)`) faz, nesta ordem:
+  1. `S3Service.copiarParaProcessados`;
+  2. grava o novo `path` numa transação nova (`REQUIRES_NEW`);
+  3. `S3Service.excluir` da origem em `a-processar/`.
+
+  Se a decisão sofrer rollback, o listener não roda. Se uma etapa falhar depois do commit, a decisão continua valendo (HTTP 200), o listener registra um `ERROR` com protocolo, documento e etapa (`copia`, `atualizacao_path` ou `exclusao_origem`) e para. O `path` gravado sempre aponta para um objeto que existe: o antigo se a falha foi na cópia ou na gravação, o novo se foi na exclusão (nesse caso sobra uma cópia em `a-processar/`).
+- **Melhoria futura conhecida:** não há nova tentativa automática do arquivamento. A correção é manual, a partir do log. A solução prevista é um `@Scheduled` de reconciliação que busque protocolos `APROVADO`/`REJEITADO` com documento ainda em `a-processar/` e repita as três etapas (a cópia é idempotente).
 
 ### Notificações (RF14)
 - **Somente na plataforma, sem e-mail.** Tabela `notificacao` (V5), uma por `(protocolo_id, tipo)`. Destinatário: o aluno dono do protocolo.
@@ -134,9 +142,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` e `ExtratoCsvGenerator` só escrevem, com os mesmos rótulos de status, eixo e situação (`RotulosExtrato`). Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
 - Biblioteca: **OpenPDF 2.4.0** (LGPL 2.1 / MPL 2.0, pacote `com.lowagie`). A linha 3.x foi descartada porque traz o `brotli4j` com binário nativo escolhido pelo SO do build. Fonte **Liberation Sans** (SIL OFL) embutida com `Identity-H`, vinda do `openpdf-fonts-extra` (com exclusão do `openpdf-core-modern`, que duplicaria o núcleo).
 - Front-end: botões "Extrato PDF" e "Extrato CSV" lado a lado nas três telas; enquanto um formato é gerado, os dois ficam desabilitados. `ExtratoService` baixa como blob (token pelo `authInterceptor`), nomeia pelo `Content-Disposition` e salva via `DownloadArquivoService`. A requisição usa `SILENCIAR_TOAST_ERRO` (o corpo de erro chega como Blob) e o serviço mostra o próprio toast; 401 continua com o `errorInterceptor`.
-- **Melhorias futuras conhecidas:**
-  - o download de extrato pela coordenação **não é registrado em log** (LGPD). O `log_auditoria` é vinculado a protocolo; registrar exigiria migração;
-  - o histórico do aluno tem **N+1**: `findByAlunoIdOrderByDataEnvioDesc` + `ProtocoloMapper` carregam a categoria de forma lazy, uma consulta por protocolo.
+- **Melhoria futura conhecida:** o download de extrato pela coordenação **não é registrado em log** (LGPD). O `log_auditoria` é vinculado a protocolo; registrar exigiria migração.
 
 ---
 
@@ -149,7 +155,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - todas as categorias agrupadas por eixo (`CategoriaProgressoComponent`): "Xh de Yh · restam Zh"; ao atingir o teto, barra cheia e "Completo"; sem limite, "Xh · sem limite", sem barra; "(1 comprovante)"; "N em análise", sem motivo nem status interno; "· inativa"; categorias sem horas e sem certificados em análise com visual discreto;
   - botões "Extrato PDF" e "Extrato CSV" (RF13).
 - `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
-- `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404.
+- `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404. A categoria vem junto com os protocolos (`@EntityGraph` em `findByAlunoIdOrderByDataEnvioDesc`): 2 consultas, independentemente do número de certificados.
   - Status simplificado (`statusAlunoLabel`, `statusAlunoBadgeClass` e `mensagemRevisaoAluno` em `status.util.ts`): todo status não decidido aparece como "Em análise", com o mesmo badge. O motivo da revisão não é exibido, exceto `DIVERGENCIA_DADOS_ALUNO` enquanto em análise ("O nome no certificado não confere com o seu cadastro."). Como o `motivoRevisao` não é apagado na decisão, a mensagem é filtrada pelo status. As telas da coordenação continuam com `statusLabel`/`motivoRevisaoLabel` detalhados.
 - Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
 
@@ -160,7 +166,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - barras horizontais das 10 categorias com mais horas aprovadas, com as inativas marcadas; nomes longos quebram em até 2 linhas e são abreviados com reticências no fim (`quebrarRotulo`), com o nome completo no tooltip;
   - colunas de envios nos últimos 12 meses;
   - desempenho da IA: percentual que foi direto para auditoria e barras por motivo de revisão.
-- `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura).
+- `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura). Aluno, categoria e avaliador vêm junto com os protocolos (`@EntityGraph` em `buscarPorFiltros`, com `countQuery` explícito): 2 consultas por página.
 - `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
 - `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar. No modal, "Sem limite na categoria" desabilita o teto e envia `tetoHoras: null`.
@@ -184,14 +190,14 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
-- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
+- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Expiração de sessão (timer do `exp` ou 401) só pelo `SessaoService`, iniciado no `AppComponent`. O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 - Gráficos só pelo `<app-grafico>` (`shared/components/grafico`), que usa o Chart.js direto: registra apenas os controladores de barras e rosca, roda fora da zona do Angular, destrói o gráfico ao sair e lista os valores em `sr-only` para leitores de tela. **Não usar o ng2-charts**: a versão compatível com o Angular 17 (6.x) exige o `@angular/cdk` e o `lodash-es`. Cores em `shared/utils/cores-graficos.ts` e rótulos de eixo em `shared/utils/eixo.util.ts`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 252 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 265 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 109 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 118 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
