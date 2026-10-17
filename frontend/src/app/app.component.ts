@@ -1,6 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 
+import { SessaoService } from './core/services/sessao.service';
 import { ToastComponent } from './shared/components/toast/toast.component';
 
 @Component({
@@ -12,4 +13,8 @@ import { ToastComponent } from './shared/components/toast/toast.component';
     <router-outlet />
   `,
 })
-export class AppComponent {}
+export class AppComponent {
+  constructor() {
+    inject(SessaoService);
+  }
+}

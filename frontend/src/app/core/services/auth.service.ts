@@ -79,7 +79,7 @@ export class AuthService {
       return null;
     }
     const payload = this.decodificarToken(token);
-    if (!payload || payload.exp * 1000 <= Date.now()) {
+    if (!payload) {
       localStorage.removeItem(STORAGE_KEY);
       return null;
     }
