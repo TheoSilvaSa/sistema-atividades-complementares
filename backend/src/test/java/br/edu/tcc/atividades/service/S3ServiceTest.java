@@ -4,16 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Year;
+import java.time.Clock;
+import java.time.Instant;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
+import br.edu.tcc.atividades.config.ClockConfig;
 import br.edu.tcc.atividades.config.S3Properties;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -36,7 +40,8 @@ class S3ServiceTest {
         s3Client = mock(S3Client.class);
         s3Presigner = mock(S3Presigner.class);
         s3Properties = new S3Properties("bucket-teste", "a-processar/", "processados/", 300);
-        s3Service = new S3Service(s3Client, s3Presigner, s3Properties);
+        Clock virada = Clock.fixed(Instant.parse("2027-01-01T01:00:00Z"), ClockConfig.FUSO_INSTITUICAO);
+        s3Service = new S3Service(s3Client, s3Presigner, s3Properties, virada);
     }
 
     @Test
@@ -74,14 +79,26 @@ class S3ServiceTest {
     }
 
     @Test
-    void moverParaProcessados_deveMontarKeyNoPadraoEsperadoECopiarEExcluirOrigem() {
-        String keyDestino = s3Service.moverParaProcessados("a-processar/uuid.pdf", 10L, 55L, "hashabc", "pdf");
+    void copiarParaProcessados_deveMontarKeyComAnoDoFusoDaInstituicaoECopiarSemExcluirOrigem() {
+        String keyDestino = s3Service.copiarParaProcessados("a-processar/uuid.pdf", 10L, 55L, "hashabc", "pdf");
 
-        int anoAtual = Year.now().getValue();
-        assertThat(keyDestino).isEqualTo("processados/" + anoAtual + "/10/55_hashabc.pdf");
+        assertThat(keyDestino).isEqualTo("processados/2026/10/55_hashabc.pdf");
 
-        verify(s3Client).copyObject(any(CopyObjectRequest.class));
-        verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
+        ArgumentCaptor<CopyObjectRequest> captor = ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3Client).copyObject(captor.capture());
+        assertThat(captor.getValue().sourceKey()).isEqualTo("a-processar/uuid.pdf");
+        assertThat(captor.getValue().destinationKey()).isEqualTo(keyDestino);
+        verify(s3Client, never()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    void excluir_deveApagarObjetoDoBucket() {
+        s3Service.excluir("a-processar/uuid.pdf");
+
+        ArgumentCaptor<DeleteObjectRequest> captor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3Client).deleteObject(captor.capture());
+        assertThat(captor.getValue().bucket()).isEqualTo("bucket-teste");
+        assertThat(captor.getValue().key()).isEqualTo("a-processar/uuid.pdf");
     }
 
     @Test

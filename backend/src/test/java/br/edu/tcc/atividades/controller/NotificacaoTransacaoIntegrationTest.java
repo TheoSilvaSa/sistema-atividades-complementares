@@ -3,16 +3,22 @@ package br.edu.tcc.atividades.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.IllegalTransactionStateException;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,6 +63,9 @@ import br.edu.tcc.atividades.service.S3Service;
 @AutoConfigureMockMvc
 @ActiveProfiles({"dev", "test"})
 class NotificacaoTransacaoIntegrationTest {
+
+    private static final String PATH_A_PROCESSAR = "a-processar/transacao.pdf";
+    private static final String PATH_PROCESSADO = "processados/transacao.pdf";
 
     @Autowired
     private MockMvc mockMvc;
@@ -101,6 +111,7 @@ class NotificacaoTransacaoIntegrationTest {
     private Usuario aluno;
     private Usuario coordenador;
     private Protocolo protocolo;
+    private Documento documento;
     private String tokenCoordenador;
 
     @BeforeEach
@@ -144,9 +155,9 @@ class NotificacaoTransacaoIntegrationTest {
             .cargaHorariaDeclarada(40)
             .build());
 
-        documentoRepository.save(Documento.builder()
+        documento = documentoRepository.save(Documento.builder()
             .protocolo(protocolo)
-            .path("a-processar/transacao.pdf")
+            .path(PATH_A_PROCESSAR)
             .nomeArquivoOriginal("certificado.pdf")
             .contentType("application/pdf")
             .tamanhoBytes(1024L)
@@ -156,7 +167,7 @@ class NotificacaoTransacaoIntegrationTest {
         tokenCoordenador = jwtTokenProvider.gerarToken(coordenador.getEmail(), coordenador.getRole());
 
         when(s3Service.extrairExtensao(any())).thenReturn("pdf");
-        when(s3Service.moverParaProcessados(any(), any(), any(), any(), any())).thenReturn("processados/transacao.pdf");
+        when(s3Service.copiarParaProcessados(any(), any(), any(), any(), any())).thenReturn(PATH_PROCESSADO);
     }
 
     @AfterEach
@@ -202,5 +213,54 @@ class NotificacaoTransacaoIntegrationTest {
         assertThat(recarregado.getStatus()).isEqualTo(StatusProtocolo.AGUARDANDO_AUDITORIA);
         assertThat(recarregado.getCargaHorariaAproveitada()).isNull();
         assertThat(logAuditoriaRepository.findByProtocoloIdOrderByTimestampDesc(protocolo.getId())).isEmpty();
+        assertThat(pathDoDocumento()).isEqualTo(PATH_A_PROCESSAR);
+        verify(s3Service, never()).copiarParaProcessados(any(), any(), any(), any(), any());
+        verify(s3Service, never()).excluir(any());
+    }
+
+    @Test
+    void decidir_aprovar_deveMoverArquivoDepoisDoCommitNaOrdemCopiaPathExclusao() throws Exception {
+        AtomicReference<String> pathNoMomentoDaExclusao = new AtomicReference<>();
+        doAnswer(invocacao -> {
+            pathNoMomentoDaExclusao.set(pathDoDocumento());
+            return null;
+        }).when(s3Service).excluir(PATH_A_PROCESSAR);
+
+        decidir(AcaoAuditoria.APROVAR, null).andExpect(status().isOk());
+
+        assertThat(protocoloRepository.findById(protocolo.getId()).orElseThrow().getStatus())
+            .isEqualTo(StatusProtocolo.APROVADO);
+        assertThat(pathDoDocumento()).isEqualTo(PATH_PROCESSADO);
+        assertThat(pathNoMomentoDaExclusao).hasValue(PATH_PROCESSADO);
+        InOrder ordem = inOrder(s3Service);
+        ordem.verify(s3Service).copiarParaProcessados(
+            PATH_A_PROCESSAR, aluno.getId(), protocolo.getId(), documento.getHashSha256(), "pdf");
+        ordem.verify(s3Service).excluir(PATH_A_PROCESSAR);
+    }
+
+    @Test
+    void decidir_quandoCopiaNoS3FalhaDepoisDoCommit_deveManterDecisaoEDocumentoNoPathAntigo() throws Exception {
+        when(s3Service.copiarParaProcessados(any(), any(), any(), any(), any()))
+            .thenThrow(new IllegalStateException("S3 indisponível"));
+
+        decidir(AcaoAuditoria.REJEITAR, "Documento ilegível").andExpect(status().isOk());
+
+        assertThat(protocoloRepository.findById(protocolo.getId()).orElseThrow().getStatus())
+            .isEqualTo(StatusProtocolo.REJEITADO);
+        assertThat(logAuditoriaRepository.findByProtocoloIdOrderByTimestampDesc(protocolo.getId())).hasSize(1);
+        assertThat(pathDoDocumento()).isEqualTo(PATH_A_PROCESSAR);
+        verify(s3Service, never()).excluir(any());
+    }
+
+    private ResultActions decidir(AcaoAuditoria acao, String justificativa) throws Exception {
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(acao, null, null, justificativa);
+        return mockMvc.perform(post("/api/coordenacao/protocolos/{id}/decisao", protocolo.getId())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(request))
+            .header("Authorization", "Bearer " + tokenCoordenador));
+    }
+
+    private String pathDoDocumento() {
+        return jdbcTemplate.queryForObject("select path from documento where id = ?", String.class, documento.getId());
     }
 }

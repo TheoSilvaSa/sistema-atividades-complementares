@@ -3,6 +3,7 @@ package br.edu.tcc.atividades.service;
 import java.math.BigDecimal;
 import java.util.List;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,7 @@ public class ProtocoloTriagemService {
     private final RegraCalculoService regraCalculoService;
     private final AuditoriaService auditoriaService;
     private final NotificacaoService notificacaoService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public Page<TriagemItemResponse> listarTriagem(List<StatusProtocolo> status, Long categoriaId, String termoBusca,
@@ -146,10 +148,8 @@ public class ProtocoloTriagemService {
 
         Documento documento = buscarDocumento(protocoloId);
         String extensao = s3Service.extrairExtensao(documento.getNomeArquivoOriginal());
-        String novoPath = s3Service.moverParaProcessados(
-            documento.getPath(), protocolo.getAluno().getId(), protocolo.getId(), documento.getHashSha256(), extensao);
-        documento.setPath(novoPath);
-        documentoRepository.save(documento);
+        eventPublisher.publishEvent(new DocumentoDecididoEvent(documento.getId(), documento.getPath(),
+            protocolo.getAluno().getId(), protocolo.getId(), documento.getHashSha256(), extensao));
 
         protocoloRepository.save(protocolo);
 

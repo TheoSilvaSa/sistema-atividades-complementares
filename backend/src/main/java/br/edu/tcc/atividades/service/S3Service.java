@@ -2,6 +2,7 @@ package br.edu.tcc.atividades.service;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Year;
 import java.util.HexFormat;
@@ -28,6 +29,7 @@ public class S3Service {
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
     private final S3Properties s3Properties;
+    private final Clock clock;
 
     public String calcularHashSha256(byte[] conteudo) {
         try {
@@ -46,8 +48,8 @@ public class S3Service {
         return key;
     }
 
-    public String moverParaProcessados(String keyOrigem, Long alunoId, Long protocoloId, String hashSha256, String extensao) {
-        int ano = Year.now().getValue();
+    public String copiarParaProcessados(String keyOrigem, Long alunoId, Long protocoloId, String hashSha256, String extensao) {
+        int ano = Year.now(clock).getValue();
         String keyDestino = "%s%d/%d/%d_%s.%s".formatted(
             s3Properties.prefixProcessados(), ano, alunoId, protocoloId, hashSha256, extensao);
 
@@ -58,12 +60,14 @@ public class S3Service {
             .destinationKey(keyDestino)
             .build());
 
+        return keyDestino;
+    }
+
+    public void excluir(String key) {
         s3Client.deleteObject(DeleteObjectRequest.builder()
             .bucket(s3Properties.bucketName())
-            .key(keyOrigem)
+            .key(key)
             .build());
-
-        return keyDestino;
     }
 
     public String gerarPresignedUrl(String key) {

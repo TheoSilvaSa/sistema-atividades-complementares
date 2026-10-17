@@ -2,15 +2,15 @@ import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@a
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { EMPTY } from 'rxjs';
 
 import { Role } from '../models/enums';
 import { AuthService } from '../services/auth.service';
 import { NotificationService } from '../services/notification.service';
+import { MENSAGEM_SESSAO_EXPIRADA } from '../services/sessao.service';
 import { SILENCIAR_TOAST_ERRO, errorInterceptor } from './error.interceptor';
 
 describe('errorInterceptor', () => {
-  const MENSAGEM_SESSAO_EXPIRADA = 'Sua sessão expirou. Faça login novamente.';
-
   let http: HttpClient;
   let httpTesting: HttpTestingController;
   let notification: jasmine.SpyObj<NotificationService>;
@@ -27,7 +27,7 @@ describe('errorInterceptor', () => {
     authService.getToken.and.callFake(() => token);
     authService.logout.and.callFake(() => (token = null));
     authService.role.and.returnValue(role);
-    router = jasmine.createSpyObj<Router>('Router', ['navigate'], { url: urlAtual });
+    router = jasmine.createSpyObj<Router>('Router', ['navigate'], { url: urlAtual, events: EMPTY });
 
     TestBed.configureTestingModule({
       providers: [
