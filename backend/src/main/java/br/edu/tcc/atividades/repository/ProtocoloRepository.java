@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,11 +20,14 @@ import br.edu.tcc.atividades.repository.projection.QuantidadePorStatus;
 
 public interface ProtocoloRepository extends JpaRepository<Protocolo, Long>, ProtocoloRepositoryCustom {
 
-    @Query("select p from Protocolo p join p.aluno a where p.status in :statuses "
+    String FILTROS_TRIAGEM = "from Protocolo p join p.aluno a where p.status in :statuses "
         + "and (:categoriaId is null or p.categoria.id = :categoriaId) "
         + "and (:termoBusca is null "
         + "or lower(a.nome) like lower(concat('%', cast(:termoBusca as string), '%')) "
-        + "or a.matricula like concat('%', cast(:termoBusca as string), '%'))")
+        + "or a.matricula like concat('%', cast(:termoBusca as string), '%'))";
+
+    @EntityGraph(attributePaths = {"aluno", "categoria", "avaliadoPor"})
+    @Query(value = "select p " + FILTROS_TRIAGEM, countQuery = "select count(p) " + FILTROS_TRIAGEM)
     Page<Protocolo> buscarPorFiltros(@Param("statuses") List<StatusProtocolo> statuses,
                                       @Param("categoriaId") Long categoriaId,
                                       @Param("termoBusca") String termoBusca,
@@ -31,6 +35,7 @@ public interface ProtocoloRepository extends JpaRepository<Protocolo, Long>, Pro
 
     List<Protocolo> findByCategoriaId(Long categoriaId);
 
+    @EntityGraph(attributePaths = "categoria")
     List<Protocolo> findByAlunoIdOrderByDataEnvioDesc(Long alunoId);
 
     @Query("select coalesce(sum(p.cargaHorariaAproveitada), 0) from Protocolo p "
