@@ -1,8 +1,9 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 import { API_BASE_URL } from '../config/api.config';
+import { SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
 import {
   DecisaoAuditoriaRequest,
   ProtocoloResponse,
@@ -42,6 +43,14 @@ export class TriagemService {
 
   splitScreen(protocoloId: number): Observable<SplitScreenResponse> {
     return this.http.get<SplitScreenResponse>(`${this.baseUrl}/protocolos/${protocoloId}/split-screen`);
+  }
+
+  /** Gera uma presignedUrl nova para o documento. O erro é exibido pelo chamador, por isso o toast fica silenciado. */
+  renovarUrlDocumento(protocoloId: number): Observable<string> {
+    const context = new HttpContext().set(SILENCIAR_TOAST_ERRO, true);
+    return this.http
+      .get<SplitScreenResponse>(`${this.baseUrl}/protocolos/${protocoloId}/split-screen`, { context })
+      .pipe(map((dados) => dados.presignedUrl));
   }
 
   decidir(protocoloId: number, request: DecisaoAuditoriaRequest): Observable<ProtocoloResponse> {
