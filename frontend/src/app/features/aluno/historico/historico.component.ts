@@ -1,6 +1,6 @@
-import { Component, HostListener, OnInit, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer } from '@angular/platform-browser';
 
 import { CertificadoService } from '../../../core/services/certificado.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -121,6 +121,12 @@ export class HistoricoComponent implements OnInit {
   protected readonly protocoloSelecionado = signal<ProtocoloResponse | null>(null);
   protected readonly documentoUrl = signal<string | null>(null);
 
+  /** Mantém a mesma referência entre as detecções de mudanças (como as do polling do sino): um
+   * SafeResourceUrl novo a cada ciclo recarregaria o comprovante e, após a expiração, com a URL vencida. */
+  protected readonly documentoUrlSeguro = computed(() =>
+    this.sanitizer.bypassSecurityTrustResourceUrl(this.documentoUrl() ?? ''),
+  );
+
   protected readonly statusAlunoLabel = statusAlunoLabel;
   protected readonly statusAlunoBadgeClass = statusAlunoBadgeClass;
   protected readonly mensagemRevisaoAluno = mensagemRevisaoAluno;
@@ -171,7 +177,4 @@ export class HistoricoComponent implements OnInit {
     this.documentoUrl.set(null);
   }
 
-  protected documentoUrlSeguro(): SafeResourceUrl {
-    return this.sanitizer.bypassSecurityTrustResourceUrl(this.documentoUrl() ?? '');
-  }
 }
