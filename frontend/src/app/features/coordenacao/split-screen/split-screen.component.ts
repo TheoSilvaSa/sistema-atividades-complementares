@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 
@@ -260,6 +260,12 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly erroUrlExpandida = signal<string | null>(null);
   private readonly urlExpandida = signal<string | null>(null);
 
+  /** Mantém a mesma referência entre as detecções de mudanças: um SafeResourceUrl novo a cada
+   * ciclo faria o iframe recarregar a cada tecla e, após a expiração, com a URL vencida. */
+  protected readonly documentoUrlSeguro = computed(() =>
+    this.sanitizer.bypassSecurityTrustResourceUrl(this.dados()?.presignedUrl ?? ''),
+  );
+
   protected readonly urlExpandidaSegura = computed(() => {
     const url = this.urlExpandida();
     return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
@@ -360,10 +366,6 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
         ? this.extratoService.baixarExtratoDoAluno(alunoId)
         : this.extratoService.baixarExtratoDoAlunoCsv(alunoId);
     download.subscribe({ complete: concluir, error: concluir });
-  }
-
-  documentoUrlSeguro(): SafeResourceUrl {
-    return this.sanitizer.bypassSecurityTrustResourceUrl(this.dados()?.presignedUrl ?? '');
   }
 
   /** Qualquer edição de categoria/carga horária invalida a prévia simulada anterior — ela nunca
