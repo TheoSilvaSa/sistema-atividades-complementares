@@ -168,6 +168,10 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - desempenho da IA: percentual que foi direto para auditoria e barras por motivo de revisão.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura). Aluno, categoria e avaliador vêm junto com os protocolos (`@EntityGraph` em `buscarPorFiltros`, com `countQuery` explícito): 2 consultas por página.
 - `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
+  - Botão "Expandir" no quadro "Documento original", também nos protocolos já decididos: abre o `<app-visualizador-documento>` (`shared/components`), uma janela modal de ~95vw × 90vh em `z-40`, abaixo dos toasts. Ela fecha pelo botão "Fechar", pelo Esc ou por clique no fundo, prende o foco e o devolve ao botão ao fechar.
+  - Como a presignedUrl expira em 300 s, cada abertura busca uma URL nova com `TriagemService.renovarUrlDocumento`, que chama o mesmo `GET .../split-screen` (só leitura: não gera log nem muda status) com `SILENCIAR_TOAST_ERRO`. Durante a busca, a janela mostra um indicador; em caso de erro, uma mensagem própria.
+  - Só a janela usa a URL nova. O iframe da tela e o formulário (categoria, carga, justificativa e simulação) não são tocados.
+  - Limitação: com o foco dentro do PDF (iframe de outra origem), o Esc não chega ao app.
 - `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar. No modal, "Sem limite na categoria" desabilita o teto e envia `tetoHoras: null`.
 - `cursos`: carga horária complementar exigida.
@@ -197,7 +201,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 265 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 128 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 145 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
