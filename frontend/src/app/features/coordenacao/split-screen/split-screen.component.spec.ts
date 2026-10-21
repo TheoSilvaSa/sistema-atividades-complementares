@@ -1,8 +1,8 @@
 import { WritableSignal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
-import { Subject, of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 
 import { SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
 import { StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
@@ -37,10 +37,10 @@ const DADOS: SplitScreenResponse = {
 describe('SplitScreenComponent', () => {
   let fixture: ComponentFixture<SplitScreenComponent>;
   let extratoService: jasmine.SpyObj<ExtratoService>;
+  let triagemService: jasmine.SpyObj<TriagemService>;
 
   beforeEach(() => {
-    const triagemService = jasmine.createSpyObj<TriagemService>('TriagemService', ['splitScreen']);
-    triagemService.splitScreen.and.returnValue(of(DADOS));
+    triagemService = jasmine.createSpyObj<TriagemService>('TriagemService', ['splitScreen', 'renovarUrlDocumento', 'simularRecalculo']);
     const categoriaService = jasmine.createSpyObj<CategoriaService>('CategoriaService', ['listarAtivas']);
     categoriaService.listarAtivas.and.returnValue(of([]));
     extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno', 'baixarExtratoDoAlunoCsv']);
@@ -56,9 +56,35 @@ describe('SplitScreenComponent', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '10' }) } } },
       ],
     });
-    fixture = TestBed.createComponent(SplitScreenComponent);
-    fixture.detectChanges();
+    criar();
   });
+
+  afterEach(() => fixture.nativeElement.remove());
+
+  function criar(dados: SplitScreenResponse = DADOS): void {
+    fixture?.nativeElement.remove();
+    triagemService.splitScreen.and.returnValue(of(dados));
+    fixture = TestBed.createComponent(SplitScreenComponent);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+  }
+
+  function elemento<T extends HTMLElement>(seletor: string): T | null {
+    return fixture.nativeElement.querySelector(seletor);
+  }
+
+  function botaoExpandir(): HTMLButtonElement {
+    return elemento<HTMLButtonElement>('[data-testid="expandir-documento"]')!;
+  }
+
+  function iframeDaJanela(): HTMLIFrameElement | null {
+    return elemento('[role="dialog"] iframe');
+  }
+
+  function expandir(): void {
+    botaoExpandir().click();
+    fixture.detectChanges();
+  }
 
   function botao(testId = 'extrato-aluno'): HTMLButtonElement {
     return fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).nativeElement;
@@ -121,5 +147,152 @@ describe('SplitScreenComponent', () => {
     fixture.detectChanges();
     expect(saldo()).toContain('Sem limite');
     expect(saldo()).not.toContain('null');
+  });
+
+  describe('documento expandido', () => {
+    const URL_NOVA = 'about:blank#url-nova';
+
+    it('abre a janela com indicador enquanto busca uma URL nova e usa só ela no iframe da janela', () => {
+      const renovacao = new Subject<string>();
+      triagemService.renovarUrlDocumento.and.returnValue(renovacao);
+
+      expandir();
+
+      expect(triagemService.renovarUrlDocumento).toHaveBeenCalledOnceWith(DADOS.protocoloId);
+      expect(elemento('[role="dialog"]')!.textContent).toContain('Carregando documento...');
+      expect(iframeDaJanela()).toBeNull();
+
+      renovacao.next(URL_NOVA);
+      fixture.detectChanges();
+
+      expect(iframeDaJanela()!.src).toBe(URL_NOVA);
+      expect(elemento<HTMLIFrameElement>('iframe[title="Documento do certificado"]')!.src).toBe(DADOS.presignedUrl);
+      expect(triagemService.splitScreen).toHaveBeenCalledTimes(1);
+    });
+
+    it('busca uma URL nova a cada abertura', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_NOVA));
+
+      expandir();
+      elemento<HTMLButtonElement>('[data-testid="visualizador-fechar"]')!.click();
+      fixture.detectChanges();
+      expandir();
+
+      expect(triagemService.renovarUrlDocumento).toHaveBeenCalledTimes(2);
+    });
+
+    it('fecha pelo botão "Fechar" e devolve o foco ao botão "Expandir"', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_NOVA));
+      botaoExpandir().focus();
+      expandir();
+      expect(document.activeElement).toBe(elemento('[role="dialog"]'));
+
+      elemento<HTMLButtonElement>('[data-testid="visualizador-fechar"]')!.click();
+      fixture.detectChanges();
+
+      expect(elemento('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(botaoExpandir());
+    });
+
+    it('fecha pela tecla Esc', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_NOVA));
+      expandir();
+
+      elemento('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fixture.detectChanges();
+
+      expect(elemento('[role="dialog"]')).toBeNull();
+    });
+
+    it('fecha pelo clique no fundo escurecido', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_NOVA));
+      expandir();
+
+      elemento('[data-testid="visualizador-fundo"]')!.click();
+      fixture.detectChanges();
+
+      expect(elemento('[role="dialog"]')).toBeNull();
+    });
+
+    it('cancela a busca da URL ao fechar antes da resposta', () => {
+      const renovacao = new Subject<string>();
+      triagemService.renovarUrlDocumento.and.returnValue(renovacao);
+      expandir();
+
+      elemento<HTMLButtonElement>('[data-testid="visualizador-fechar"]')!.click();
+      fixture.detectChanges();
+
+      expect(renovacao.observed).toBeFalse();
+    });
+
+    it('mostra mensagem de erro quando a URL não pode ser obtida e permite fechar', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(throwError(() => new Error('falhou')));
+      expandir();
+
+      expect(elemento('[role="alert"]')!.textContent).toContain('Não foi possível carregar o documento.');
+      expect(iframeDaJanela()).toBeNull();
+
+      elemento<HTMLButtonElement>('[data-testid="visualizador-fechar"]')!.click();
+      fixture.detectChanges();
+
+      expect(elemento('[role="dialog"]')).toBeNull();
+    });
+
+    it('preserva categoria, carga horária, justificativa e simulação ao fechar a janela', fakeAsync(() => {
+      criar();
+      tick();
+      const sugestao: SugestaoAproveitamentoResponse = {
+        horasAproveitaveisSugeridas: 12,
+        statusPreliminar: StatusPreliminarSugestao.SUGERIDO_APROVADO,
+        saldoRestanteCategoria: 18,
+        saldoRestanteCurso: 98,
+      };
+      triagemService.simularRecalculo.and.returnValue(of(sugestao));
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_NOVA));
+
+      const carga = elemento<HTMLInputElement>('#carga')!;
+      carga.value = '24';
+      carga.dispatchEvent(new Event('input'));
+      const justificativa = elemento<HTMLTextAreaElement>('#justificativa')!;
+      justificativa.value = 'Conferido no documento ampliado';
+      justificativa.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+        .find((b) => b.textContent?.includes('Simular recálculo'))!
+        .click();
+      fixture.detectChanges();
+      expect(triagemService.simularRecalculo).toHaveBeenCalledOnceWith(DADOS.protocoloId, {
+        categoriaId: DADOS.categoriaId,
+        cargaHorariaDeclarada: 24,
+      });
+
+      expandir();
+      elemento<HTMLButtonElement>('[data-testid="visualizador-fechar"]')!.click();
+      fixture.detectChanges();
+      tick();
+
+      const componente = fixture.componentInstance as unknown as {
+        categoriaSelecionada: number | null;
+        cargaHorariaEditavel: number | null;
+        justificativa: string;
+      };
+      expect(componente.categoriaSelecionada).toBe(DADOS.categoriaId);
+      expect(componente.cargaHorariaEditavel).toBe(24);
+      expect(componente.justificativa).toBe('Conferido no documento ampliado');
+      expect(elemento<HTMLInputElement>('#carga')!.value).toBe('24');
+      expect(elemento<HTMLTextAreaElement>('#justificativa')!.value).toBe('Conferido no documento ampliado');
+      expect(elemento('[data-testid="saldo-categoria"]')!.textContent).toContain('18h');
+      expect(fixture.nativeElement.textContent).toContain('12h');
+    }));
+
+    it('também está disponível em protocolo já decidido (somente leitura)', () => {
+      criar({ ...DADOS, status: StatusProtocolo.APROVADO, cargaHorariaAproveitada: 20, avaliadoPorNome: 'Coordenação' });
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_NOVA));
+
+      expect(fixture.nativeElement.textContent).toContain('Protocolo finalizado');
+      expandir();
+
+      expect(iframeDaJanela()!.src).toBe(URL_NOVA);
+    });
   });
 });

@@ -14,11 +14,14 @@ import { AcaoAuditoria, ModoCalculoCategoria, StatusPreliminarSugestao, StatusPr
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
+import { VisualizadorDocumentoComponent } from '../../../shared/components/visualizador-documento/visualizador-documento.component';
+
+const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a janela e tente novamente.';
 
 @Component({
   selector: 'app-split-screen',
   standalone: true,
-  imports: [FormsModule, DatePipe, DecimalPipe, ApenasInteirosDirective, CategoriaSelectComponent],
+  imports: [FormsModule, DatePipe, DecimalPipe, ApenasInteirosDirective, CategoriaSelectComponent, VisualizadorDocumentoComponent],
   template: `
     @if (dados(); as d) {
       <div class="mb-4 flex items-center justify-between">
@@ -58,7 +61,17 @@ import { CategoriaSelectComponent } from '../../../shared/components/categoria-s
 
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div class="overflow-hidden rounded-2xl bg-white shadow-sm">
-          <div class="border-b border-slate-100 px-4 py-3 text-sm font-medium text-slate-700">Documento original</div>
+          <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <span class="text-sm font-medium text-slate-700">Documento original</span>
+            <button
+              type="button"
+              data-testid="expandir-documento"
+              class="rounded-lg border border-blue-600 px-3 py-1 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50"
+              (click)="expandirDocumento()"
+            >
+              Expandir
+            </button>
+          </div>
           <iframe [src]="documentoUrlSeguro()" class="h-[70vh] w-full" title="Documento do certificado"></iframe>
         </div>
 
@@ -220,6 +233,15 @@ import { CategoriaSelectComponent } from '../../../shared/components/categoria-s
           }
         </div>
       </div>
+
+      <app-visualizador-documento
+        titulo="Documento original"
+        [aberto]="documentoExpandido()"
+        [url]="urlExpandidaSegura()"
+        [carregando]="carregandoUrlExpandida()"
+        [erro]="erroUrlExpandida()"
+        (fechar)="fecharDocumentoExpandido()"
+      />
     } @else if (carregando()) {
       <p class="text-sm text-slate-500">Carregando...</p>
     }
@@ -233,6 +255,15 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly processando = signal(false);
   protected readonly sugestao = signal<SugestaoAproveitamentoResponse | null>(null);
   protected readonly baixandoExtrato = signal<FormatoExtrato | null>(null);
+  protected readonly documentoExpandido = signal(false);
+  protected readonly carregandoUrlExpandida = signal(false);
+  protected readonly erroUrlExpandida = signal<string | null>(null);
+  private readonly urlExpandida = signal<string | null>(null);
+
+  protected readonly urlExpandidaSegura = computed(() => {
+    const url = this.urlExpandida();
+    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
+  });
 
   protected readonly somenteLeitura = computed(() => {
     const status = this.dados()?.status;
@@ -257,6 +288,8 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   /** Requisição de simulação em voo — cancelada a cada novo clique para evitar que uma resposta
    * atrasada de uma simulação anterior sobrescreva o resultado de uma simulação mais recente. */
   private simulacaoEmAndamento: Subscription | null = null;
+
+  private renovacaoUrlEmAndamento: Subscription | null = null;
 
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -288,6 +321,35 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.simulacaoEmAndamento?.unsubscribe();
+    this.renovacaoUrlEmAndamento?.unsubscribe();
+  }
+
+  /** A presignedUrl da tela expira em poucos minutos e a janela recarrega o arquivo, então ela usa
+   * sempre uma URL nova; o iframe da tela e o formulário não são tocados. */
+  expandirDocumento(): void {
+    this.renovacaoUrlEmAndamento?.unsubscribe();
+    this.urlExpandida.set(null);
+    this.erroUrlExpandida.set(null);
+    this.carregandoUrlExpandida.set(true);
+    this.documentoExpandido.set(true);
+
+    this.renovacaoUrlEmAndamento = this.triagemService.renovarUrlDocumento(this.protocoloId).subscribe({
+      next: (url) => {
+        this.urlExpandida.set(url);
+        this.carregandoUrlExpandida.set(false);
+      },
+      error: () => {
+        this.erroUrlExpandida.set(ERRO_URL_EXPANDIDA);
+        this.carregandoUrlExpandida.set(false);
+      },
+    });
+  }
+
+  fecharDocumentoExpandido(): void {
+    this.renovacaoUrlEmAndamento?.unsubscribe();
+    this.renovacaoUrlEmAndamento = null;
+    this.documentoExpandido.set(false);
+    this.carregandoUrlExpandida.set(false);
   }
 
   baixarExtratoDoAluno(alunoId: number, formato: FormatoExtrato): void {
