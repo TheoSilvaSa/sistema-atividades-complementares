@@ -154,7 +154,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - resumo informativo por eixo (Ensino, Pesquisa, Extensão);
   - todas as categorias agrupadas por eixo (`CategoriaProgressoComponent`): "Xh de Yh · restam Zh"; ao atingir o teto, barra cheia e "Completo"; sem limite, "Xh · sem limite", sem barra; "(1 comprovante)"; "N em análise", sem motivo nem status interno; "· inativa"; categorias sem horas e sem certificados em análise com visual discreto;
   - botões "Extrato PDF" e "Extrato CSV" (RF13).
-- `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB.
+- `upload`: seleção de categoria (combobox com busca) e arquivo PDF/PNG/JPEG de até 5 MB. Durante o envio, a janela modal `<app-overlay-carregamento>` (`shared/components`) bloqueia a tela, prende o foco e mostra "Enviando arquivo... X%" até o upload chegar a 100% e, depois, "Analisando o certificado com IA... isso pode levar até 1 minuto."; abre e fecha só pelo signal `enviando`.
 - `historico`: lista cronológica com status, dados extraídos e parecer. O aluno pode abrir o próprio arquivo (Presigned URL); arquivo de outro aluno → 404. A categoria vem junto com os protocolos (`@EntityGraph` em `findByAlunoIdOrderByDataEnvioDesc`): 2 consultas, independentemente do número de certificados.
   - Status simplificado (`statusAlunoLabel`, `statusAlunoBadgeClass` e `mensagemRevisaoAluno` em `status.util.ts`): todo status não decidido aparece como "Em análise", com o mesmo badge. O motivo da revisão não é exibido, exceto `DIVERGENCIA_DADOS_ALUNO` enquanto em análise ("O nome no certificado não confere com o seu cadastro."). Como o `motivoRevisao` não é apagado na decisão, a mensagem é filtrada pelo status. As telas da coordenação continuam com `statusLabel`/`motivoRevisaoLabel` detalhados.
 - Sino de notificações na `nav-bar` (`SinoNotificacoesComponent`, projetado só no layout do aluno): contador de não lidas ("9+" acima de 9), dropdown com as 10 mais recentes, marcar uma ou todas como lidas, e clique levando a `/aluno/historico`. Polling da contagem a cada 30 s via `NotificacoesAlunoService`, pausado com a aba oculta e encerrado ao destruir o layout (logout ou 401). As falhas do polling não geram toast (`SILENCIAR_TOAST_ERRO` no `errorInterceptor`).
@@ -197,7 +197,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 265 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 118 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 128 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

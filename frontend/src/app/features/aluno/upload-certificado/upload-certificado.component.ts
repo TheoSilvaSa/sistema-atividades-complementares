@@ -1,5 +1,5 @@
 import { HttpEventType } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
@@ -8,6 +8,7 @@ import { NotificacoesAlunoService } from '../../../core/services/notificacoes-al
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse } from '../../../core/models/dto';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
+import { OverlayCarregamentoComponent } from '../../../shared/components/overlay-carregamento/overlay-carregamento.component';
 
 const TAMANHO_MAXIMO_BYTES = 5 * 1024 * 1024;
 const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -15,7 +16,7 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
 @Component({
   selector: 'app-upload-certificado',
   standalone: true,
-  imports: [FormsModule, CategoriaSelectComponent],
+  imports: [FormsModule, CategoriaSelectComponent, OverlayCarregamentoComponent],
   template: `
     <div class="mx-auto max-w-xl">
       <h1 class="mb-1 text-xl font-semibold text-slate-800">Enviar Certificado</h1>
@@ -56,6 +57,7 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
 
         <button
           type="button"
+          data-testid="botao-enviar"
           class="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           [disabled]="enviando() || !arquivoSelecionado() || !categoriaId"
           (click)="enviar()"
@@ -64,6 +66,8 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
         </button>
       </div>
     </div>
+
+    <app-overlay-carregamento [aberto]="enviando()" [mensagem]="mensagemEnvio()" />
   `,
 })
 export class UploadCertificadoComponent implements OnInit {
@@ -73,6 +77,12 @@ export class UploadCertificadoComponent implements OnInit {
   protected readonly erroArquivo = signal<string | null>(null);
   protected readonly progresso = signal<number | null>(null);
   protected readonly enviando = signal(false);
+  protected readonly mensagemEnvio = computed(() => {
+    const progresso = this.progresso() ?? 0;
+    return progresso >= 100
+      ? 'Analisando o certificado com IA... isso pode levar até 1 minuto.'
+      : `Enviando arquivo... ${progresso}%`;
+  });
 
   private readonly certificadoService = inject(CertificadoService);
   private readonly notification = inject(NotificationService);
