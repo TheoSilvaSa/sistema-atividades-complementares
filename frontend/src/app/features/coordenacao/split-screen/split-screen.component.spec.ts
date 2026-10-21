@@ -149,6 +149,65 @@ describe('SplitScreenComponent', () => {
     expect(saldo()).not.toContain('null');
   });
 
+  describe('iframe do documento original', () => {
+    function iframeDaTela(): HTMLIFrameElement {
+      return elemento<HTMLIFrameElement>('iframe[title="Documento do certificado"]')!;
+    }
+
+    function digitar(seletor: string, valor: string): void {
+      const campo = elemento<HTMLInputElement | HTMLTextAreaElement>(seletor)!;
+      campo.value = valor;
+      campo.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    function documentoUrlSeguro(): unknown {
+      return (fixture.componentInstance as unknown as { documentoUrlSeguro: () => unknown }).documentoUrlSeguro();
+    }
+
+    it('não recarrega ao digitar na justificativa ou na carga horária', () => {
+      const iframe = iframeDaTela();
+      const urlAntes = documentoUrlSeguro();
+      const gravacoesSrc = spyOnProperty(iframe, 'src', 'set').and.callThrough();
+
+      digitar('#justificativa', 'C');
+      digitar('#justificativa', 'Conferido');
+      digitar('#carga', '2');
+      digitar('#carga', '24');
+
+      expect(gravacoesSrc).not.toHaveBeenCalled();
+      expect(iframeDaTela()).toBe(iframe);
+      expect(iframe.src).toBe(DADOS.presignedUrl);
+      expect(documentoUrlSeguro()).toBe(urlAntes);
+    });
+
+    it('não recarrega ao abrir e fechar o documento expandido', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of('about:blank#url-nova'));
+      const gravacoesSrc = spyOnProperty(iframeDaTela(), 'src', 'set').and.callThrough();
+
+      expandir();
+      elemento<HTMLButtonElement>('[data-testid="visualizador-fechar"]')!.click();
+      fixture.detectChanges();
+
+      expect(gravacoesSrc).not.toHaveBeenCalled();
+    });
+
+    it('troca o src só quando os dados trazem outra URL', () => {
+      const urlNova = 'about:blank#outra-url';
+      const dados = (fixture.componentInstance as unknown as { dados: WritableSignal<SplitScreenResponse | null> }).dados;
+      const iframe = iframeDaTela();
+      const gravacoesSrc = spyOnProperty(iframe, 'src', 'set').and.callThrough();
+
+      dados.set({ ...DADOS, presignedUrl: urlNova });
+      fixture.detectChanges();
+      fixture.detectChanges();
+
+      expect(gravacoesSrc).toHaveBeenCalledTimes(1);
+      expect(String(gravacoesSrc.calls.mostRecent().args[0])).toBe(urlNova);
+      expect(iframeDaTela().src).toBe(urlNova);
+    });
+  });
+
   describe('documento expandido', () => {
     const URL_NOVA = 'about:blank#url-nova';
 

@@ -24,9 +24,10 @@ function protocolo(sobrescrever: Partial<ProtocoloResponse>): ProtocoloResponse 
 
 describe('HistoricoComponent', () => {
   let fixture: ComponentFixture<HistoricoComponent>;
+  let certificadoService: jasmine.SpyObj<CertificadoService>;
 
   function renderizar(protocolos: ProtocoloResponse[]): void {
-    const certificadoService = jasmine.createSpyObj<CertificadoService>('CertificadoService', [
+    certificadoService = jasmine.createSpyObj<CertificadoService>('CertificadoService', [
       'listarHistorico',
       'obterDocumento',
     ]);
@@ -89,5 +90,64 @@ describe('HistoricoComponent', () => {
     const texto: string = fixture.nativeElement.textContent;
     expect(texto).toContain('15h');
     expect(texto).toContain('Certificado ilegível.');
+  });
+
+  describe('comprovante aberto', () => {
+    const URL_PRIMEIRO = 'about:blank#primeiro';
+    const URL_SEGUNDO = 'about:blank#segundo';
+
+    beforeEach(() => {
+      renderizar([protocolo({ id: 1 }), protocolo({ id: 2, categoriaNome: 'Projeto de Pesquisa' })]);
+      certificadoService.obterDocumento.and.callFake((id: number) =>
+        of({ presignedUrl: id === 1 ? URL_PRIMEIRO : URL_SEGUNDO }),
+      );
+    });
+
+    function abrirComprovante(indice: number): void {
+      const botoes = fixture.debugElement
+        .queryAll(By.css('button'))
+        .filter((botao) => botao.nativeElement.textContent.includes('Ver comprovante'));
+      botoes[indice].nativeElement.click();
+      fixture.detectChanges();
+    }
+
+    function iframe(): HTMLIFrameElement {
+      return fixture.nativeElement.querySelector('iframe[title="Comprovante do certificado"]');
+    }
+
+    function fecharModal(): void {
+      fixture.debugElement
+        .queryAll(By.css('button'))
+        .find((botao) => botao.nativeElement.textContent.trim() === 'Fechar')!
+        .nativeElement.click();
+      fixture.detectChanges();
+    }
+
+    it('não recarrega o comprovante em novas detecções de mudanças, como as do polling do sino', () => {
+      abrirComprovante(0);
+      const comprovante = iframe();
+      const gravacoesSrc = spyOnProperty(comprovante, 'src', 'set').and.callThrough();
+
+      fixture.detectChanges();
+      fixture.detectChanges();
+      comprovante.parentElement!.click();
+      fixture.detectChanges();
+
+      expect(gravacoesSrc).not.toHaveBeenCalled();
+      expect(iframe()).toBe(comprovante);
+      expect(comprovante.src).toBe(URL_PRIMEIRO);
+    });
+
+    it('carrega a URL do outro comprovante ao fechar e abrir outro', () => {
+      abrirComprovante(0);
+      expect(iframe().src).toBe(URL_PRIMEIRO);
+
+      fecharModal();
+      expect(iframe()).toBeNull();
+
+      abrirComprovante(1);
+      expect(certificadoService.obterDocumento).toHaveBeenCalledWith(2);
+      expect(iframe().src).toBe(URL_SEGUNDO);
+    });
   });
 });
