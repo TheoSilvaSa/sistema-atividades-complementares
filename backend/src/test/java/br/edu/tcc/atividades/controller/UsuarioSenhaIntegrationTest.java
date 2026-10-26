@@ -5,12 +5,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -18,7 +21,9 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.domain.enums.Role;
+import br.edu.tcc.atividades.repository.LogUsuarioRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
 
@@ -44,6 +49,12 @@ class UsuarioSenhaIntegrationTest {
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
 
+    @Autowired
+    private LogUsuarioRepository logUsuarioRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private Usuario aluno;
     private Usuario coordenador;
 
@@ -59,6 +70,42 @@ class UsuarioSenhaIntegrationTest {
         alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isNoContent());
 
         assertThat(passwordEncoder.matches("novaSenha1", hashAtual(aluno))).isTrue();
+    }
+
+    @Test
+    void alterarSenha_deveRegistrarLogComAutorAlvoEIpDoXForwardedFor() throws Exception {
+        alterar(aluno, SENHA_ALUNO, "novaSenha1", "203.0.113.7, 10.0.0.1").andExpect(status().isNoContent());
+
+        assertThat(logUsuarioRepository.findByUsuarioAlvoIdOrderByTimestampDesc(aluno.getId()))
+            .singleElement()
+            .satisfies(log -> {
+                assertThat(log.getAutor().getId()).isEqualTo(aluno.getId());
+                assertThat(log.getUsuarioAlvo().getId()).isEqualTo(aluno.getId());
+                assertThat(log.getAcao()).isEqualTo(AcaoUsuario.SENHA_ALTERADA);
+                assertThat(log.getIpOrigem()).isEqualTo("203.0.113.7");
+                assertThat(log.getDetalhe()).isNull();
+                assertThat(log.getTimestamp()).isNotNull();
+            });
+    }
+
+    @Test
+    void alterarSenha_naoDeveGravarSenhaNemHashNoLog() throws Exception {
+        String hashAnterior = hashAtual(aluno);
+
+        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isNoContent());
+
+        String hashNovo = hashAtual(aluno);
+        List<String> linhas = jdbcTemplate.queryForList(
+            "select row_to_json(l)::text from log_usuario l where usuario_alvo_id = ?", String.class, aluno.getId());
+        assertThat(linhas).singleElement().asString()
+            .doesNotContain(SENHA_ALUNO, "novaSenha1", hashAnterior, hashNovo, "$2a$", "$2b$");
+    }
+
+    @Test
+    void alterarSenha_comSenhaAtualIncorreta_naoDeveRegistrarLog() throws Exception {
+        alterar(aluno, "errada123", "novaSenha1").andExpect(status().isUnprocessableEntity());
+
+        assertThat(logUsuarioRepository.findByUsuarioAlvoIdOrderByTimestampDesc(aluno.getId())).isEmpty();
     }
 
     @Test
@@ -114,6 +161,15 @@ class UsuarioSenhaIntegrationTest {
         String token = jwtTokenProvider.gerarToken(usuario.getEmail(), usuario.getRole());
         return mockMvc.perform(put(URL)
             .header("Authorization", "Bearer " + token)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(corpo(senhaAtual, novaSenha)));
+    }
+
+    private ResultActions alterar(Usuario usuario, String senhaAtual, String novaSenha, String forwardedFor) throws Exception {
+        String token = jwtTokenProvider.gerarToken(usuario.getEmail(), usuario.getRole());
+        return mockMvc.perform(put(URL)
+            .header("Authorization", "Bearer " + token)
+            .header("X-Forwarded-For", forwardedFor)
             .contentType(MediaType.APPLICATION_JSON)
             .content(corpo(senhaAtual, novaSenha)));
     }

@@ -3,6 +3,8 @@ package br.edu.tcc.atividades.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
@@ -13,6 +15,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.dto.request.AlterarSenhaRequest;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
@@ -49,6 +52,7 @@ class UsuarioServiceTest {
         assertThat(usuario.getSenhaHash()).isNotEqualTo(hashAnterior);
         assertThat(passwordEncoder.matches("novaSenha2", usuario.getSenhaHash())).isTrue();
         assertThat(passwordEncoder.matches(SENHA_ATUAL, usuario.getSenhaHash())).isFalse();
+        verify(logUsuarioService).registrar(usuario, usuario, AcaoUsuario.SENHA_ALTERADA, IP);
     }
 
     @Test
@@ -59,6 +63,7 @@ class UsuarioServiceTest {
             .isInstanceOf(RegraNegocioException.class)
             .hasMessage("Senha atual incorreta.");
         assertThat(usuario.getSenhaHash()).isEqualTo(hashAnterior);
+        verifyNoInteractions(logUsuarioService);
     }
 
     @Test
@@ -66,6 +71,7 @@ class UsuarioServiceTest {
         assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, SENHA_ATUAL), IP))
             .isInstanceOf(RegraNegocioException.class)
             .hasMessage("A nova senha deve ser diferente da atual.");
+        verifyNoInteractions(logUsuarioService);
     }
 
     @Test
@@ -84,6 +90,7 @@ class UsuarioServiceTest {
         assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, novaSenha), IP))
             .isInstanceOf(RegraNegocioException.class)
             .hasMessageStartingWith("Nova senha muito longa.");
+        verifyNoInteractions(logUsuarioService);
     }
 
     @Test
@@ -92,5 +99,6 @@ class UsuarioServiceTest {
 
         assertThatThrownBy(() -> usuarioService.alterarSenha("outro@teste.com", new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2"), IP))
             .isInstanceOf(RecursoNaoEncontradoException.class);
+        verifyNoInteractions(logUsuarioService);
     }
 }
