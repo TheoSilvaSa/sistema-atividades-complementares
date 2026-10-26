@@ -8,7 +8,7 @@ import { NavBarComponent, NavLink } from '../../../shared/components/nav-bar/nav
   standalone: true,
   imports: [RouterOutlet, NavBarComponent],
   template: `
-    <app-nav-bar titulo="Coordenação" [links]="links" loginPath="/coordenacao/login" />
+    <app-nav-bar titulo="Coordenação" [links]="links" loginPath="/coordenacao/login" ajustesPath="/coordenacao/ajustes" />
     <main class="mx-auto max-w-6xl px-6 py-8">
       <router-outlet />
     </main>

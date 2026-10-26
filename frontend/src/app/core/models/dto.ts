@@ -18,6 +18,11 @@ export interface LoginRequest {
   senha: string;
 }
 
+export interface AlterarSenhaRequest {
+  senhaAtual: string;
+  novaSenha: string;
+}
+
 export interface UploadCertificadoRequest {
   categoriaId: number;
 }

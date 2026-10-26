@@ -50,7 +50,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - a chamada à IA ocorre dentro da transação de `CertificadoService.submeter`, segurando uma conexão do pool durante toda a espera. A correção prevista é fazer o upload e a extração antes de abrir a transação.
 
 ### Autenticação e segurança (RF01, RNF06)
-- JWT + Spring Security, RBAC com `ROLE_ALUNO` e `ROLE_COORDENADOR`. Rotas: `/api/aluno/**` só aluno, `/api/coordenacao/**` só coordenador.
+- JWT + Spring Security, RBAC com `ROLE_ALUNO` e `ROLE_COORDENADOR`. Rotas: `/api/aluno/**` só aluno, `/api/coordenacao/**` só coordenador, `/api/usuarios/**` os dois perfis.
 - Senhas com BCrypt.
 - Respostas de segurança em ProblemDetail (RFC 7807):
   - sem token, token malformado, assinado com outra chave ou expirado → **401** com `WWW-Authenticate: Bearer` (`ProblemDetailAuthenticationEntryPoint`). O `JwtAuthenticationFilter` não rejeita o token: só deixa de autenticar, e o entry point responde;
@@ -61,7 +61,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - no primeiro 401, que o `errorInterceptor` repassa ao serviço.
 
   O serviço só age enquanto houver token, então o timer e os 401 seguintes (inclusive o do polling do sino) não repetem o aviso. O destino é escolhido pela role da sessão (coordenador → `/coordenacao/login`, senão `/login`), com a URL atual como reserva.
-- **Melhoria futura conhecida:** o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido continua válido até expirar.
+- **Melhoria futura conhecida:** o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido, ou emitido antes de uma troca de senha, continua válido até expirar.
 - Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
 - Não deixar valor padrão de segredo em `application.yml`. Segredo com default só nos arquivos do perfil `dev` ou `test`; em produção, `JWT_SECRET` vem sempre da variável de ambiente.
 
@@ -176,6 +176,14 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar. No modal, "Sem limite na categoria" desabilita o teto e envia `tetoHoras: null`.
 - `cursos`: carga horária complementar exigida.
 
+### Comum aos dois perfis
+- Menu do usuário na `nav-bar`: o e-mail é um botão ("▾", `aria-haspopup`/`aria-expanded`) que abre um dropdown com "Ajustes" (`ajustesPath` vindo de cada layout); "Sair" fica fora do menu. Fecha com Esc (devolvendo o foco ao botão), com clique fora e ao escolher a opção. No portal do aluno, menu e sino nunca ficam abertos juntos: o sino é projetado no `ng-content`, e o `document:click` de cada um fecha o outro.
+- `ajustes` (`/aluno/ajustes` e `/coordenacao/ajustes`, mesmo `AjustesComponent` em `features/shared`): troca da própria senha com senha atual, nova senha e confirmação.
+  - Endpoint `PUT /api/usuarios/me/senha` (`UsuarioController` → `UsuarioService`), usuário identificado pelo token, corpo `AlterarSenhaRequest` com `senhaAtual` e `novaSenha` (a confirmação é só do front). Sucesso → **204**; o usuário continua logado.
+  - A senha atual é só `@NotBlank` e conferida com BCrypt, sem regra de formato, para senhas antigas fora do padrão. A nova senha tem de 8 a 72 caracteres, com letras e números (Bean Validation → 400 com `errors`), e no máximo 72 bytes em UTF-8 (limite do BCrypt → 422).
+  - Senha atual incorreta ou nova igual à atual → **422**, nunca 401, porque o `errorInterceptor` encerraria a sessão. O login não tem validação de formato.
+  - No front, `UsuarioService.alterarSenha` usa `SILENCIAR_TOAST_ERRO`: os erros aparecem no formulário (422 pelo `detail`, 400 pelos `errors`, demais com mensagem genérica). Sucesso → toast "Senha alterada com sucesso" e formulário limpo.
+
 ### Ainda não implementado
 - **Confiança média da IA no painel da coordenação:** ficou de fora dos gráficos desta versão. Se for feita, deve ser uma média agregada de `documento.confianca_ocr` no mesmo endpoint.
 
@@ -199,10 +207,10 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 265 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 286 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 150 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 172 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho

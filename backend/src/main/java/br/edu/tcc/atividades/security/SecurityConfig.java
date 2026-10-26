@@ -67,6 +67,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/aluno/**").hasAuthority("ROLE_ALUNO")
                 .requestMatchers("/api/coordenacao/**").hasAuthority("ROLE_COORDENADOR")
+                .requestMatchers("/api/usuarios/**").hasAnyAuthority("ROLE_ALUNO", "ROLE_COORDENADOR")
                 .anyRequest().authenticated())
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint(authenticationEntryPoint)
