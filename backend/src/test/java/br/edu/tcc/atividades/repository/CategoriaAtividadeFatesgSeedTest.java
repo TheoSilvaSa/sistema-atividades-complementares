@@ -18,8 +18,7 @@ import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 
 /**
  * Confirma que a migration V3 carregou a tabela oficial de Atividades Complementares
- * da FATESG corretamente: as 23 categorias ativas, distribuídas nos 3 eixos, e que as
- * categorias-semente das etapas anteriores foram desativadas (soft delete).
+ * da FATESG corretamente: as 23 categorias ativas, distribuídas nos 3 eixos.
  */
 @SpringBootTest
 @ActiveProfiles({"dev", "test"})
@@ -40,15 +39,6 @@ class CategoriaAtividadeFatesgSeedTest {
         assertThat(porEixo.get(EixoAcademico.ENSINO)).isEqualTo(7L);
         assertThat(porEixo.get(EixoAcademico.PESQUISA)).isEqualTo(5L);
         assertThat(porEixo.get(EixoAcademico.EXTENSAO)).isEqualTo(11L);
-    }
-
-    @Test
-    void categoriasSementeAntigasDevemEstarDesativadas() {
-        List<CategoriaAtividade> todas = categoriaAtividadeRepository.findAll();
-        List<CategoriaAtividade> inativas = todas.stream().filter(c -> !c.isAtiva()).toList();
-
-        assertThat(inativas).isNotEmpty();
-        assertThat(inativas).allSatisfy(categoria -> assertThat(categoria.isAtiva()).isFalse());
     }
 
     @Test

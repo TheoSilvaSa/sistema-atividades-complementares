@@ -1,0 +1,1 @@
+CREATE DATABASE atividades_complementares_test;
