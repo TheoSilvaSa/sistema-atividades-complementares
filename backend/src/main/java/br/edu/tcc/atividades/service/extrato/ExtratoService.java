@@ -16,12 +16,14 @@ import org.springframework.util.StringUtils;
 
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.domain.enums.EixoAcademico;
 import br.edu.tcc.atividades.domain.enums.SituacaoAluno;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
+import br.edu.tcc.atividades.service.LogUsuarioService;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -35,32 +37,48 @@ public class ExtratoService {
     private final ExtratoPdfGenerator extratoPdfGenerator;
     private final ExtratoCsvGenerator extratoCsvGenerator;
     private final Clock clock;
+    private final LogUsuarioService logUsuarioService;
 
-    @Transactional(readOnly = true)
-    public ArquivoGerado exportarPdf(Long alunoId) {
-        return exportar(alunoId, extratoPdfGenerator::gerar, "pdf");
+    /** Download pela coordenação: o log entra na mesma transação e, se falhar, o arquivo não é entregue. */
+    @Transactional
+    public ArquivoGerado exportarPdf(Long alunoId, String emailCoordenador, String ipOrigem) {
+        return exportarParaCoordenacao(alunoId, emailCoordenador, ipOrigem, AcaoUsuario.EXTRATO_PDF_BAIXADO,
+            extratoPdfGenerator::gerar, "pdf");
     }
 
     @Transactional(readOnly = true)
     public ArquivoGerado exportarPdfDoAluno(String emailAluno) {
-        return exportarPdf(idDoAluno(emailAluno));
+        return exportar(buscarAluno(idDoAluno(emailAluno)), extratoPdfGenerator::gerar, "pdf");
     }
 
-    @Transactional(readOnly = true)
-    public ArquivoGerado exportarCsv(Long alunoId) {
-        return exportar(alunoId, extratoCsvGenerator::gerar, "csv");
+    @Transactional
+    public ArquivoGerado exportarCsv(Long alunoId, String emailCoordenador, String ipOrigem) {
+        return exportarParaCoordenacao(alunoId, emailCoordenador, ipOrigem, AcaoUsuario.EXTRATO_CSV_BAIXADO,
+            extratoCsvGenerator::gerar, "csv");
     }
 
     @Transactional(readOnly = true)
     public ArquivoGerado exportarCsvDoAluno(String emailAluno) {
-        return exportarCsv(idDoAluno(emailAluno));
+        return exportar(buscarAluno(idDoAluno(emailAluno)), extratoCsvGenerator::gerar, "csv");
     }
 
-    private ArquivoGerado exportar(Long alunoId, Function<ExtratoAluno, byte[]> gerador, String extensao) {
-        Usuario aluno = usuarioRepository.findAlunoComCursoById(alunoId)
-            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: id=" + alunoId));
+    private ArquivoGerado exportarParaCoordenacao(Long alunoId, String emailCoordenador, String ipOrigem, AcaoUsuario acao,
+                                                  Function<ExtratoAluno, byte[]> gerador, String extensao) {
+        Usuario aluno = buscarAluno(alunoId);
+        Usuario coordenador = usuarioRepository.findByEmail(emailCoordenador)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado: " + emailCoordenador));
+        logUsuarioService.registrar(coordenador, aluno, acao, ipOrigem);
+        return exportar(aluno, gerador, extensao);
+    }
+
+    private ArquivoGerado exportar(Usuario aluno, Function<ExtratoAluno, byte[]> gerador, String extensao) {
         ExtratoAluno extrato = montar(aluno);
         return new ArquivoGerado(nomeArquivo(aluno, extrato.emitidoEm(), extensao), gerador.apply(extrato));
+    }
+
+    private Usuario buscarAluno(Long alunoId) {
+        return usuarioRepository.findAlunoComCursoById(alunoId)
+            .orElseThrow(() -> new RecursoNaoEncontradoException("Aluno não encontrado: id=" + alunoId));
     }
 
     private Long idDoAluno(String emailAluno) {

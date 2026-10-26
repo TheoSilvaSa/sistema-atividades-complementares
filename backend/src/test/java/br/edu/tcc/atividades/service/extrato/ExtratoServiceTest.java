@@ -3,6 +3,7 @@ package br.edu.tcc.atividades.service.extrato;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -24,6 +25,7 @@ import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Curso;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.domain.enums.EixoAcademico;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.domain.enums.SituacaoAluno;
@@ -32,12 +34,15 @@ import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.repository.projection.HorasPorCategoriaEixo;
+import br.edu.tcc.atividades.service.LogUsuarioService;
 
 @ExtendWith(MockitoExtension.class)
 class ExtratoServiceTest {
 
     private static final ZoneId FUSO = ZoneId.of("America/Sao_Paulo");
     private static final Instant AGORA = Instant.parse("2026-10-06T15:30:00Z");
+    private static final String EMAIL_COORDENADOR = "coordenacao@teste.com";
+    private static final String IP = "200.10.20.30";
 
     @Mock
     private UsuarioRepository usuarioRepository;
@@ -51,6 +56,9 @@ class ExtratoServiceTest {
     @Mock
     private ExtratoCsvGenerator extratoCsvGenerator;
 
+    @Mock
+    private LogUsuarioService logUsuarioService;
+
     private ExtratoService extratoService;
     private CategoriaAtividade categoriaExtensao;
     private Usuario coordenador;
@@ -58,7 +66,7 @@ class ExtratoServiceTest {
     @BeforeEach
     void setUp() {
         extratoService = new ExtratoService(usuarioRepository, protocoloRepository, extratoPdfGenerator,
-            extratoCsvGenerator, Clock.fixed(AGORA, FUSO));
+            extratoCsvGenerator, Clock.fixed(AGORA, FUSO), logUsuarioService);
         categoriaExtensao = CategoriaAtividade.builder().id(10L).nome("Projeto de extensão")
             .eixoAcademico(EixoAcademico.EXTENSAO).tetoHoras(80).build();
         coordenador = Usuario.builder().id(99L).nome("Coordenadora Maria").role(Role.ROLE_COORDENADOR).build();
@@ -183,29 +191,33 @@ class ExtratoServiceTest {
     void exportarPdf_deveNomearOArquivoComMatriculaEDataDeEmissao() {
         Usuario aluno = aluno(1L, "Aluno", "2024/001 A", 200);
         prepararAlunoSemProtocolos(aluno);
+        prepararCoordenador();
         when(extratoPdfGenerator.gerar(any())).thenReturn(new byte[] {1, 2, 3});
 
-        ArquivoGerado arquivo = extratoService.exportarPdf(1L);
+        ArquivoGerado arquivo = extratoService.exportarPdf(1L, EMAIL_COORDENADOR, IP);
 
         assertThat(arquivo.nomeArquivo()).isEqualTo("extrato-2024001A-20261006.pdf");
         assertThat(arquivo.conteudo()).containsExactly(1, 2, 3);
+        verify(logUsuarioService).registrar(coordenador, aluno, AcaoUsuario.EXTRATO_PDF_BAIXADO, IP);
     }
 
     @Test
     void exportarPdf_deveUsarOIdQuandoAlunoNaoTemMatricula() {
         Usuario aluno = aluno(7L, "Aluno", null, 200);
         prepararAlunoSemProtocolos(aluno);
+        prepararCoordenador();
         when(extratoPdfGenerator.gerar(any())).thenReturn(new byte[0]);
 
-        assertThat(extratoService.exportarPdf(7L).nomeArquivo()).isEqualTo("extrato-aluno-7-20261006.pdf");
+        assertThat(extratoService.exportarPdf(7L, EMAIL_COORDENADOR, IP).nomeArquivo()).isEqualTo("extrato-aluno-7-20261006.pdf");
     }
 
     @Test
     void exportarPdf_deveLancarNaoEncontradoParaIdQueNaoEDeAluno() {
         when(usuarioRepository.findAlunoComCursoById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> extratoService.exportarPdf(99L))
+        assertThatThrownBy(() -> extratoService.exportarPdf(99L, EMAIL_COORDENADOR, IP))
             .isInstanceOf(RecursoNaoEncontradoException.class);
+        verifyNoInteractions(logUsuarioService);
     }
 
     @Test
@@ -214,36 +226,52 @@ class ExtratoServiceTest {
 
         assertThatThrownBy(() -> extratoService.exportarPdfDoAluno("x@teste.com"))
             .isInstanceOf(RecursoNaoEncontradoException.class);
+        verifyNoInteractions(logUsuarioService);
     }
 
     @Test
     void exportarCsv_deveGerarCsvComMesmoPadraoDeNomeDoPdf() {
         Usuario aluno = aluno(1L, "Aluno", "2024/001 A", 200);
         prepararAlunoSemProtocolos(aluno);
+        prepararCoordenador();
         when(extratoCsvGenerator.gerar(any())).thenReturn(new byte[] {4, 5});
 
-        ArquivoGerado arquivo = extratoService.exportarCsv(1L);
+        ArquivoGerado arquivo = extratoService.exportarCsv(1L, EMAIL_COORDENADOR, IP);
 
         assertThat(arquivo.nomeArquivo()).isEqualTo("extrato-2024001A-20261006.csv");
         assertThat(arquivo.conteudo()).containsExactly(4, 5);
         verifyNoInteractions(extratoPdfGenerator);
+        verify(logUsuarioService).registrar(coordenador, aluno, AcaoUsuario.EXTRATO_CSV_BAIXADO, IP);
     }
 
     @Test
     void exportarCsv_deveUsarOIdQuandoAlunoNaoTemMatricula() {
         Usuario aluno = aluno(7L, "Aluno", null, 200);
         prepararAlunoSemProtocolos(aluno);
+        prepararCoordenador();
         when(extratoCsvGenerator.gerar(any())).thenReturn(new byte[0]);
 
-        assertThat(extratoService.exportarCsv(7L).nomeArquivo()).isEqualTo("extrato-aluno-7-20261006.csv");
+        assertThat(extratoService.exportarCsv(7L, EMAIL_COORDENADOR, IP).nomeArquivo()).isEqualTo("extrato-aluno-7-20261006.csv");
     }
 
     @Test
     void exportarCsv_deveLancarNaoEncontradoParaIdQueNaoEDeAluno() {
         when(usuarioRepository.findAlunoComCursoById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> extratoService.exportarCsv(99L))
+        assertThatThrownBy(() -> extratoService.exportarCsv(99L, EMAIL_COORDENADOR, IP))
             .isInstanceOf(RecursoNaoEncontradoException.class);
+        verifyNoInteractions(logUsuarioService);
+    }
+
+    @Test
+    void exportarCsv_comCoordenadorInexistente_deveLancarNaoEncontradoSemRegistrarLog() {
+        Usuario aluno = aluno(1L, "Aluno", "2024001", 200);
+        when(usuarioRepository.findAlunoComCursoById(1L)).thenReturn(Optional.of(aluno));
+        when(usuarioRepository.findByEmail(EMAIL_COORDENADOR)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> extratoService.exportarCsv(1L, EMAIL_COORDENADOR, IP))
+            .isInstanceOf(RecursoNaoEncontradoException.class);
+        verifyNoInteractions(logUsuarioService, extratoCsvGenerator);
     }
 
     @Test
@@ -255,6 +283,7 @@ class ExtratoServiceTest {
 
         assertThat(extratoService.exportarCsvDoAluno("aluno@teste.com").nomeArquivo())
             .isEqualTo("extrato-2024003-20261006.csv");
+        verifyNoInteractions(logUsuarioService);
     }
 
     @Test
@@ -263,6 +292,11 @@ class ExtratoServiceTest {
 
         assertThatThrownBy(() -> extratoService.exportarCsvDoAluno("x@teste.com"))
             .isInstanceOf(RecursoNaoEncontradoException.class);
+        verifyNoInteractions(logUsuarioService);
+    }
+
+    private void prepararCoordenador() {
+        when(usuarioRepository.findByEmail(EMAIL_COORDENADOR)).thenReturn(Optional.of(coordenador));
     }
 
     private void prepararAlunoSemProtocolos(Usuario aluno) {

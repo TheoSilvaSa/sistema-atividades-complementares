@@ -10,7 +10,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS, Tailwind CSS e Chart.js 4.5 (só no painel da coordenação).
-- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V6). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V7). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL. Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
@@ -97,7 +97,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Decisão e auditoria (RF07, RF12)
 - Ações (`AcaoAuditoria`): `APROVAR`, `REJEITAR` (justificativa obrigatória, senão 422) e `CANCELAR` (não altera status nem move arquivo, mas **registra log**).
 - `APROVAR`/`REJEITAR`: atualiza o protocolo, define o avaliador, move o arquivo para `processados/` e registra o log.
-- `log_auditoria` é append-only: `usuario_id`, `protocolo_id`, `acao_realizada`, `justificativa`, `ip_origem` (considera `X-Forwarded-For`) e `timestamp`.
+- `log_auditoria` é append-only: `usuario_id`, `protocolo_id`, `acao_realizada`, `justificativa`, `ip_origem` (considera `X-Forwarded-For`, via `IpOrigem.de`) e `timestamp`.
 - **Arquivamento no S3 após o commit:** `decidir()` não mexe no S3 nem no `path`; só publica o `DocumentoDecididoEvent`. O `ArquivamentoDocumentoListener` (`@TransactionalEventListener(AFTER_COMMIT)`) faz, nesta ordem:
   1. `S3Service.copiarParaProcessados`;
   2. grava o novo `path` numa transação nova (`REQUIRES_NEW`);
@@ -105,6 +105,25 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 
   Se a decisão sofrer rollback, o listener não roda. Se uma etapa falhar depois do commit, a decisão continua valendo (HTTP 200), o listener registra um `ERROR` com protocolo, documento e etapa (`copia`, `atualizacao_path` ou `exclusao_origem`) e para. O `path` gravado sempre aponta para um objeto que existe: o antigo se a falha foi na cópia ou na gravação, o novo se foi na exclusão (nesse caso sobra uma cópia em `a-processar/`).
 - **Melhoria futura conhecida:** não há nova tentativa automática do arquivamento. A correção é manual, a partir do log. A solução prevista é um `@Scheduled` de reconciliação que busque protocolos `APROVADO`/`REJEITADO` com documento ainda em `a-processar/` e repita as três etapas (a cópia é idempotente).
+
+### Trilha de ações sobre usuários (LGPD)
+- Ações sensíveis sem vínculo com protocolo ficam na tabela `log_usuario` (V7), separada do `log_auditoria`, que continua exigindo `protocolo_id`. Colunas: `autor_id` (quem fez), `usuario_alvo_id` (sobre quem; opcional no esquema, mas preenchido em todas as ações atuais), `acao`, `detalhe` (texto livre, nulo nas ações atuais), `ip_origem` e `timestamp`. FKs para `usuario` sem cascata; índices `(usuario_alvo_id, timestamp DESC)` e `(autor_id, timestamp DESC)`.
+- **Append-only:** entidade `LogUsuario` com `@Immutable` e sem setters; o `LogUsuarioRepository` estende `Repository` e expõe só `save` e consulta, sem update nem delete.
+- Ações (`AcaoUsuario`), validadas no banco pelo CHECK `ck_log_usuario_acao`:
+  - `SENHA_ALTERADA`: troca da própria senha, com autor = alvo;
+  - `EXTRATO_PDF_BAIXADO` e `EXTRATO_CSV_BAIXADO`: download do extrato pela coordenação, com autor = coordenador e alvo = aluno.
+
+  Novo valor exige atualizar o CHECK numa migração. Os valores das próximas etapas (cadastro de aluno, redefinição de senha, ativação/inativação) **não** foram antecipados: essas etapas já precisarão de migração própria, que atualiza o CHECK junto.
+- **Nunca** gravar senha, hash ou token no log. O `LogUsuarioService` não recebe o `AlterarSenhaRequest`.
+- **O que não é registrado:** o aluno baixando o próprio extrato (é o titular acessando os próprios dados) e as tentativas que falham com 404 ou 422.
+- O IP é extraído nos controllers por `IpOrigem.de(request)` (primeiro valor do `X-Forwarded-For`, senão o endereço remoto). Os serviços recebem só `String ipOrigem`, sem depender da API de servlet.
+- **Falha do log desfaz a ação:** `LogUsuarioService.registrar` usa `Propagation.MANDATORY`, na mesma transação da ação, como as notificações (RF14):
+  - se o log falhar na troca de senha, a nova senha sofre rollback e a resposta é 500;
+  - no download pela coordenação, o log é gravado antes de gerar o arquivo. Por isso os métodos `ExtratoService.exportarPdf/exportarCsv(alunoId, emailCoordenador, ipOrigem)` são `@Transactional` de escrita (os do aluno continuam `readOnly`). Se o log falhar, o arquivo não é entregue (500); se a geração falhar, o log também sofre rollback.
+- Não há endpoint nem tela para consultar o `log_usuario` nesta versão.
+- **Limitações conhecidas:**
+  - o `X-Forwarded-For` é aceito sem proxy confiável, então o IP pode ser falsificado pelo cliente (mesmo comportamento do `log_auditoria`);
+  - não há política de retenção nem expurgo dos registros (o IP também é dado pessoal).
 
 ### Notificações (RF14)
 - **Somente na plataforma, sem e-mail.** Tabela `notificacao` (V5), uma por `(protocolo_id, tipo)`. Destinatário: o aluno dono do protocolo.
@@ -142,7 +161,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `ExtratoService` monta o `ExtratoAluno` com 4 consultas, independentemente do número de certificados; `ExtratoPdfGenerator` e `ExtratoCsvGenerator` só escrevem, com os mesmos rótulos de status, eixo e situação (`RotulosExtrato`). Datas no fuso `America/Sao_Paulo` via `Clock` (`ClockConfig`).
 - Biblioteca: **OpenPDF 2.4.0** (LGPL 2.1 / MPL 2.0, pacote `com.lowagie`). A linha 3.x foi descartada porque traz o `brotli4j` com binário nativo escolhido pelo SO do build. Fonte **Liberation Sans** (SIL OFL) embutida com `Identity-H`, vinda do `openpdf-fonts-extra` (com exclusão do `openpdf-core-modern`, que duplicaria o núcleo).
 - Front-end: botões "Extrato PDF" e "Extrato CSV" lado a lado nas três telas; enquanto um formato é gerado, os dois ficam desabilitados. `ExtratoService` baixa como blob (token pelo `authInterceptor`), nomeia pelo `Content-Disposition` e salva via `DownloadArquivoService`. A requisição usa `SILENCIAR_TOAST_ERRO` (o corpo de erro chega como Blob) e o serviço mostra o próprio toast; 401 continua com o `errorInterceptor`.
-- **Melhoria futura conhecida:** o download de extrato pela coordenação **não é registrado em log** (LGPD). O `log_auditoria` é vinculado a protocolo; registrar exigiria migração.
+- O download de extrato pela coordenação (PDF e CSV) é registrado no `log_usuario`; o do próprio aluno, não (ver Trilha de ações sobre usuários).
 
 ---
 
@@ -179,7 +198,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 ### Comum aos dois perfis
 - Menu do usuário na `nav-bar`: o e-mail é um botão ("▾", `aria-haspopup`/`aria-expanded`) que abre um dropdown com "Ajustes" (`ajustesPath` vindo de cada layout); "Sair" fica fora do menu. Fecha com Esc (devolvendo o foco ao botão), com clique fora e ao escolher a opção. No portal do aluno, menu e sino nunca ficam abertos juntos: o sino é projetado no `ng-content`, e o `document:click` de cada um fecha o outro.
 - `ajustes` (`/aluno/ajustes` e `/coordenacao/ajustes`, mesmo `AjustesComponent` em `features/shared`): troca da própria senha com senha atual, nova senha e confirmação.
-  - Endpoint `PUT /api/usuarios/me/senha` (`UsuarioController` → `UsuarioService`), usuário identificado pelo token, corpo `AlterarSenhaRequest` com `senhaAtual` e `novaSenha` (a confirmação é só do front). Sucesso → **204**; o usuário continua logado.
+  - Endpoint `PUT /api/usuarios/me/senha` (`UsuarioController` → `UsuarioService`), usuário identificado pelo token, corpo `AlterarSenhaRequest` com `senhaAtual` e `novaSenha` (a confirmação é só do front). Sucesso → **204**; o usuário continua logado. A troca é registrada no `log_usuario` (`SENHA_ALTERADA`), sem senha nem hash.
   - A senha atual é só `@NotBlank` e conferida com BCrypt, sem regra de formato, para senhas antigas fora do padrão. A nova senha tem de 8 a 72 caracteres, com letras e números (Bean Validation → 400 com `errors`), e no máximo 72 bytes em UTF-8 (limite do BCrypt → 422).
   - Senha atual incorreta ou nova igual à atual → **422**, nunca 401, porque o `errorInterceptor` encerraria a sessão. O login não tem validação de formato.
   - No front, `UsuarioService.alterarSenha` usa `SILENCIAR_TOAST_ERRO`: os erros aparecem no formulário (422 pelo `detail`, 400 pelos `errors`, demais com mensagem genérica). Sucesso → toast "Senha alterada com sucesso" e formulário limpo.
@@ -197,7 +216,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `@Valid` e Bean Validation (`jakarta.validation.*`) em todos os DTOs de entrada.
 - Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404) e `DuplicidadeDocumentoException` (409).
 - Lógica de cálculo só na Strategy e no `RegraCalculoService`. Integração com IA só via `TextractService`/`GeminiExtractionService`.
-- Mudança de esquema = **nova** migração Flyway (`V6__...`). Nunca editar migrações já aplicadas.
+- Mudança de esquema = **nova** migração Flyway (`V8__...`). Nunca editar migrações já aplicadas.
 
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
@@ -207,7 +226,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 286 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 303 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
 - Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 172 testes, todos passando.

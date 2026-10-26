@@ -23,20 +23,24 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
 import br.edu.tcc.atividades.domain.entity.Curso;
+import br.edu.tcc.atividades.domain.entity.LogUsuario;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.domain.enums.EixoAcademico;
 import br.edu.tcc.atividades.domain.enums.ModoCalculoCategoria;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
 import br.edu.tcc.atividades.repository.CursoRepository;
+import br.edu.tcc.atividades.repository.LogUsuarioRepository;
 import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
@@ -67,6 +71,12 @@ class ExtratoIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private LogUsuarioRepository logUsuarioRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private Usuario aluno;
     private Usuario coordenador;
@@ -294,6 +304,54 @@ class ExtratoIntegrationTest {
     }
 
     @Test
+    void extratoDaCoordenacao_deveRegistrarLogDoDownloadEmPdf() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador)
+                .header("X-Forwarded-For", "203.0.113.7, 10.0.0.1"))
+            .andExpect(status().isOk());
+
+        assertThat(logUsuarioRepository.findByUsuarioAlvoIdOrderByTimestampDesc(aluno.getId()))
+            .singleElement()
+            .satisfies(log -> assertarLog(log, AcaoUsuario.EXTRATO_PDF_BAIXADO, "203.0.113.7"));
+    }
+
+    @Test
+    void extratoCsvDaCoordenacao_deveRegistrarLogDoDownloadEmCsv() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador)
+                .with(request -> {
+                    request.setRemoteAddr("198.51.100.9");
+                    return request;
+                }))
+            .andExpect(status().isOk());
+
+        assertThat(logUsuarioRepository.findByUsuarioAlvoIdOrderByTimestampDesc(aluno.getId()))
+            .singleElement()
+            .satisfies(log -> assertarLog(log, AcaoUsuario.EXTRATO_CSV_BAIXADO, "198.51.100.9"));
+    }
+
+    @Test
+    void extratoDaCoordenacao_comIdDeCoordenador_naoDeveRegistrarLog() throws Exception {
+        mockMvc.perform(get("/api/coordenacao/alunos/{id}/extrato/csv", coordenador.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenCoordenador))
+            .andExpect(status().isNotFound());
+
+        assertThat(contarLogs()).isZero();
+    }
+
+    @Test
+    void extratoDoAluno_naoDeveRegistrarLog() throws Exception {
+        mockMvc.perform(get("/api/aluno/extrato")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAluno))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/aluno/extrato/csv")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAluno))
+            .andExpect(status().isOk());
+
+        assertThat(contarLogs()).isZero();
+    }
+
+    @Test
     void extrato_deveExporContentDispositionParaOFrontEnd() throws Exception {
         mockMvc.perform(get("/api/aluno/extrato")
                 .header(HttpHeaders.ORIGIN, "http://localhost:4200")
@@ -324,6 +382,20 @@ class ExtratoIntegrationTest {
             .avaliadoPor(coordenador)
             .justificativaDecisao(justificativa)
             .build());
+    }
+
+    private void assertarLog(LogUsuario log, AcaoUsuario acao, String ip) {
+        assertThat(log.getAutor().getId()).isEqualTo(coordenador.getId());
+        assertThat(log.getUsuarioAlvo().getId()).isEqualTo(aluno.getId());
+        assertThat(log.getAcao()).isEqualTo(acao);
+        assertThat(log.getIpOrigem()).isEqualTo(ip);
+        assertThat(log.getTimestamp()).isNotNull();
+    }
+
+    private Integer contarLogs() {
+        return jdbcTemplate.queryForObject(
+            "select count(*) from log_usuario where autor_id in (?, ?) or usuario_alvo_id in (?, ?)", Integer.class,
+            aluno.getId(), coordenador.getId(), aluno.getId(), coordenador.getId());
     }
 
     private String[] linhasDoCsv(byte[] csv) {
