@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
+import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.dto.request.AlterarSenhaRequest;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
@@ -22,9 +23,10 @@ public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
+    private final LogUsuarioService logUsuarioService;
 
     @Transactional
-    public void alterarSenha(String email, AlterarSenhaRequest request) {
+    public void alterarSenha(String email, AlterarSenhaRequest request, String ipOrigem) {
         Usuario usuario = usuarioRepository.findByEmail(email)
             .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado."));
 
@@ -39,5 +41,6 @@ public class UsuarioService {
         }
 
         usuario.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
+        logUsuarioService.registrar(usuario, usuario, AcaoUsuario.SENHA_ALTERADA, ipOrigem);
     }
 }

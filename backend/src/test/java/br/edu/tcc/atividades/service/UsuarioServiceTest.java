@@ -22,16 +22,19 @@ class UsuarioServiceTest {
 
     private static final String EMAIL = "usuario@teste.com";
     private static final String SENHA_ATUAL = "senhaAtual1";
+    private static final String IP = "200.10.20.30";
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private UsuarioRepository usuarioRepository;
+    private LogUsuarioService logUsuarioService;
     private UsuarioService usuarioService;
     private Usuario usuario;
 
     @BeforeEach
     void setUp() {
         usuarioRepository = mock(UsuarioRepository.class);
-        usuarioService = new UsuarioService(usuarioRepository, passwordEncoder);
+        logUsuarioService = mock(LogUsuarioService.class);
+        usuarioService = new UsuarioService(usuarioRepository, passwordEncoder, logUsuarioService);
 
         usuario = Usuario.builder().id(1L).email(EMAIL).senhaHash(passwordEncoder.encode(SENHA_ATUAL)).build();
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.of(usuario));
@@ -41,7 +44,7 @@ class UsuarioServiceTest {
     void alterarSenha_comSenhaAtualCorreta_deveGravarNovoHash() {
         String hashAnterior = usuario.getSenhaHash();
 
-        usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2"));
+        usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2"), IP);
 
         assertThat(usuario.getSenhaHash()).isNotEqualTo(hashAnterior);
         assertThat(passwordEncoder.matches("novaSenha2", usuario.getSenhaHash())).isTrue();
@@ -52,7 +55,7 @@ class UsuarioServiceTest {
     void alterarSenha_comSenhaAtualIncorreta_deveLancarRegraNegocioSemAlterarHash() {
         String hashAnterior = usuario.getSenhaHash();
 
-        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest("errada123", "novaSenha2")))
+        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest("errada123", "novaSenha2"), IP))
             .isInstanceOf(RegraNegocioException.class)
             .hasMessage("Senha atual incorreta.");
         assertThat(usuario.getSenhaHash()).isEqualTo(hashAnterior);
@@ -60,7 +63,7 @@ class UsuarioServiceTest {
 
     @Test
     void alterarSenha_comNovaSenhaIgualAAtual_deveLancarRegraNegocio() {
-        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, SENHA_ATUAL)))
+        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, SENHA_ATUAL), IP))
             .isInstanceOf(RegraNegocioException.class)
             .hasMessage("A nova senha deve ser diferente da atual.");
     }
@@ -69,7 +72,7 @@ class UsuarioServiceTest {
     void alterarSenha_comSenhaAtualForaDoPadraoNovo_deveAceitarQuandoCorreta() {
         usuario.setSenhaHash(passwordEncoder.encode("123"));
 
-        usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest("123", "novaSenha2"));
+        usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest("123", "novaSenha2"), IP);
 
         assertThat(passwordEncoder.matches("novaSenha2", usuario.getSenhaHash())).isTrue();
     }
@@ -78,7 +81,7 @@ class UsuarioServiceTest {
     void alterarSenha_comNovaSenhaAcimaDe72Bytes_deveLancarRegraNegocio() {
         String novaSenha = "ç".repeat(40) + "1";
 
-        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, novaSenha)))
+        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, novaSenha), IP))
             .isInstanceOf(RegraNegocioException.class)
             .hasMessageStartingWith("Nova senha muito longa.");
     }
@@ -87,7 +90,7 @@ class UsuarioServiceTest {
     void alterarSenha_comUsuarioInexistente_deveLancarRecursoNaoEncontrado() {
         when(usuarioRepository.findByEmail("outro@teste.com")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> usuarioService.alterarSenha("outro@teste.com", new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2")))
+        assertThatThrownBy(() -> usuarioService.alterarSenha("outro@teste.com", new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2"), IP))
             .isInstanceOf(RecursoNaoEncontradoException.class);
     }
 }

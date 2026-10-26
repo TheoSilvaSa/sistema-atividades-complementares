@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import br.edu.tcc.atividades.dto.request.AlterarSenhaRequest;
 import br.edu.tcc.atividades.service.UsuarioService;
+import br.edu.tcc.atividades.web.IpOrigem;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -20,8 +22,9 @@ public class UsuarioController {
     private final UsuarioService usuarioService;
 
     @PutMapping("/senha")
-    public ResponseEntity<Void> alterarSenha(@Valid @RequestBody AlterarSenhaRequest request, Authentication authentication) {
-        usuarioService.alterarSenha(authentication.getName(), request);
+    public ResponseEntity<Void> alterarSenha(@Valid @RequestBody AlterarSenhaRequest request, Authentication authentication,
+                                             HttpServletRequest httpRequest) {
+        usuarioService.alterarSenha(authentication.getName(), request, IpOrigem.de(httpRequest));
         return ResponseEntity.noContent().build();
     }
 }
