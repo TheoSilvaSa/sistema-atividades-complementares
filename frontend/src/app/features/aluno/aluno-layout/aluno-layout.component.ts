@@ -9,7 +9,7 @@ import { SinoNotificacoesComponent } from '../sino-notificacoes/sino-notificacoe
   standalone: true,
   imports: [RouterOutlet, NavBarComponent, SinoNotificacoesComponent],
   template: `
-    <app-nav-bar titulo="Portal do Aluno" [links]="links" loginPath="/login">
+    <app-nav-bar titulo="Portal do Aluno" [links]="links" loginPath="/login" ajustesPath="/aluno/ajustes">
       <app-sino-notificacoes />
     </app-nav-bar>
     <main class="mx-auto max-w-5xl px-6 py-8">

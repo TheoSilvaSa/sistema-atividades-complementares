@@ -41,6 +41,10 @@ export const routes: Routes = [
         path: 'historico',
         loadComponent: () => import('./features/aluno/historico/historico.component').then((m) => m.HistoricoComponent),
       },
+      {
+        path: 'ajustes',
+        loadComponent: () => import('./features/shared/ajustes/ajustes.component').then((m) => m.AjustesComponent),
+      },
     ],
   },
 
@@ -78,6 +82,10 @@ export const routes: Routes = [
       {
         path: 'cursos',
         loadComponent: () => import('./features/coordenacao/cursos/cursos.component').then((m) => m.CursosComponent),
+      },
+      {
+        path: 'ajustes',
+        loadComponent: () => import('./features/shared/ajustes/ajustes.component').then((m) => m.AjustesComponent),
       },
     ],
   },
