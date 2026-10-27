@@ -58,6 +58,9 @@ public class Usuario {
     @JoinColumn(name = "curso_id")
     private Curso curso;
 
+    @Column(name = "deve_trocar_senha", nullable = false)
+    private boolean deveTrocarSenha;
+
     @CreationTimestamp
     @Column(name = "criado_em", nullable = false, updatable = false)
     private Instant criadoEm;
