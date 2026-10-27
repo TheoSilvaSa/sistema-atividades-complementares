@@ -82,9 +82,11 @@ export class LoginCoordenacaoComponent {
     this.erro.set(null);
 
     this.authService.loginCoordenador({ email: this.email, senha: this.senha }).subscribe({
-      next: () => {
+      next: (resposta) => {
         this.carregando.set(false);
-        this.notification.sucesso('Login realizado com sucesso!');
+        if (!resposta.trocaSenhaObrigatoria) {
+          this.notification.sucesso('Login realizado com sucesso!');
+        }
         this.router.navigate(['/coordenacao/dashboard']);
       },
       error: (err: unknown) => {
