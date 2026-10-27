@@ -8,14 +8,19 @@ import { SituacaoAluno } from '../../../core/models/enums';
 import { Page } from '../../../core/models/page';
 import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
 import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
+import { AcaoMenu, MenuAcoesComponent } from '../../../shared/components/menu-acoes/menu-acoes.component';
 import { CadastroAlunoModalComponent } from './cadastro-aluno-modal.component';
+import { RedefinirSenhaModalComponent } from './redefinir-senha-modal.component';
 
 export const TAMANHO_PAGINA_ALUNOS = 10;
+
+const ACAO_REDEFINIR_SENHA = 'redefinir-senha';
+const ACOES_ALUNO: readonly AcaoMenu[] = [{ id: ACAO_REDEFINIR_SENHA, label: 'Redefinir senha' }];
 
 @Component({
   selector: 'app-alunos',
   standalone: true,
-  imports: [CadastroAlunoModalComponent, DecimalPipe, FormsModule],
+  imports: [CadastroAlunoModalComponent, DecimalPipe, FormsModule, MenuAcoesComponent, RedefinirSenhaModalComponent],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Alunos</h1>
     <p class="mb-6 text-sm text-slate-500">Acompanhamento da carga horária complementar e emissão do extrato individual.</p>
@@ -51,6 +56,10 @@ export const TAMANHO_PAGINA_ALUNOS = 10;
 
     @if (cadastroAberto()) {
       <app-cadastro-aluno-modal (fechar)="aoFecharCadastro($event)" />
+    }
+
+    @if (alunoRedefinicao(); as aluno) {
+      <app-redefinir-senha-modal [aluno]="aluno" (fechar)="alunoRedefinicao.set(null)" />
     }
 
     @if (pagina(); as p) {
@@ -122,6 +131,14 @@ export const TAMANHO_PAGINA_ALUNOS = 10;
                       >
                         {{ baixando().get(aluno.id) === 'csv' ? 'Gerando…' : 'Extrato CSV' }}
                       </button>
+                      <app-menu-acoes
+                        [itens]="acoesAluno"
+                        [aberto]="menuAbertoId() === aluno.id"
+                        [rotulo]="'Mais ações para ' + aluno.nome"
+                        (alternar)="alternarMenu(aluno.id)"
+                        (fechar)="fecharMenu(aluno.id)"
+                        (selecionar)="executarAcao(aluno, $event)"
+                      />
                     </div>
                   </td>
                 </tr>
@@ -165,6 +182,9 @@ export class AlunosComponent implements OnInit, OnDestroy {
   protected readonly carregando = signal(true);
   protected readonly baixando = signal<ReadonlyMap<number, FormatoExtrato>>(new Map());
   protected readonly cadastroAberto = signal(false);
+  protected readonly acoesAluno = ACOES_ALUNO;
+  protected readonly menuAbertoId = signal<number | null>(null);
+  protected readonly alunoRedefinicao = signal<AlunoResumoResponse | null>(null);
   protected termoBusca = '';
   protected situacaoFiltro: SituacaoAluno | undefined;
   private paginaAtual = 0;
@@ -201,6 +221,24 @@ export class AlunosComponent implements OnInit, OnDestroy {
     this.cadastroAberto.set(false);
     if (cadastrou) {
       this.carregar();
+    }
+  }
+
+  alternarMenu(alunoId: number): void {
+    this.menuAbertoId.update((aberto) => (aberto === alunoId ? null : alunoId));
+  }
+
+  /** Só fecha se ainda for o menu aberto: o clique que abre o menu de outra linha também chega aqui como clique fora. */
+  fecharMenu(alunoId: number): void {
+    if (this.menuAbertoId() === alunoId) {
+      this.menuAbertoId.set(null);
+    }
+  }
+
+  executarAcao(aluno: AlunoResumoResponse, acao: string): void {
+    this.menuAbertoId.set(null);
+    if (acao === ACAO_REDEFINIR_SENHA) {
+      this.alunoRedefinicao.set(aluno);
     }
   }
 

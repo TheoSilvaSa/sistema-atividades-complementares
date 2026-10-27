@@ -19,6 +19,7 @@ import { AlunoCadastradoResponse, CursoResponse } from '../../../core/models/dto
 import { ProblemDetail } from '../../../core/models/problem-detail';
 import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
 import { CursoService } from '../../../core/services/curso.service';
+import { SenhaProvisoriaComponent } from './senha-provisoria.component';
 
 export const TAMANHO_MAXIMO_NOME = 150;
 export const TAMANHO_MAXIMO_EMAIL = 180;
@@ -42,7 +43,7 @@ const CLASSE_CAMPO_INVALIDO = `${CLASSE_CAMPO} border-red-400 focus:border-red-5
 @Component({
   selector: 'app-cadastro-aluno-modal',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, SenhaProvisoriaComponent],
   template: `
     <div class="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4">
       <div
@@ -59,40 +60,7 @@ const CLASSE_CAMPO_INVALIDO = `${CLASSE_CAMPO} border-red-400 focus:border-red-5
             {{ aluno.nome }} ({{ aluno.email }}) já pode entrar com a senha provisória abaixo.
           </p>
 
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="senha-provisoria">Senha provisória</label>
-          <div class="flex gap-2">
-            <input
-              #campoSenha
-              id="senha-provisoria"
-              data-testid="senha-provisoria"
-              type="text"
-              readonly
-              autocomplete="off"
-              spellcheck="false"
-              class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-base tracking-wider text-slate-800"
-              [value]="aluno.senhaProvisoria"
-              (focus)="campoSenha.select()"
-            />
-            <button
-              #botaoCopiar
-              type="button"
-              data-testid="copiar-senha"
-              class="whitespace-nowrap rounded-lg border border-blue-600 px-3 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50"
-              (click)="copiarSenha(campoSenha)"
-            >
-              {{ copiada() ? 'Copiada!' : 'Copiar' }}
-            </button>
-          </div>
-          @if (falhaAoCopiar()) {
-            <p data-testid="falha-copiar" role="alert" class="mt-1 text-xs text-red-600">
-              Não foi possível copiar automaticamente. A senha está selecionada: copie com Ctrl+C.
-            </p>
-          }
-
-          <p data-testid="aviso-senha" class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            <strong>Esta senha não será exibida novamente.</strong> Copie e repasse ao aluno antes de fechar.
-            Ele terá que trocá-la no primeiro acesso.
-          </p>
+          <app-senha-provisoria [senha]="aluno.senhaProvisoria" />
 
           <div class="mt-6 flex justify-end">
             <button
@@ -259,8 +227,6 @@ export class CadastroAlunoModalComponent implements OnInit, OnDestroy {
   });
   protected readonly erroServidor = signal<string | null>(null);
   protected readonly alunoCadastrado = signal<AlunoCadastradoResponse | null>(null);
-  protected readonly copiada = signal(false);
-  protected readonly falhaAoCopiar = signal(false);
 
   private readonly alunosService = inject(AlunosCoordenacaoService);
   private readonly cursoService = inject(CursoService);
@@ -269,15 +235,14 @@ export class CadastroAlunoModalComponent implements OnInit, OnDestroy {
   private readonly focoAnterior: HTMLElement | null =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+  /** A consulta é refeita a cada troca de passo; o foco só vai para o diálogo na primeira vez, para não tirá-lo do Copiar. */
   @ViewChild('dialogo')
   set dialogo(ref: ElementRef<HTMLElement> | undefined) {
-    this.elementoDialogo = ref?.nativeElement ?? null;
-    this.elementoDialogo?.focus();
-  }
-
-  @ViewChild('botaoCopiar')
-  set botaoCopiar(ref: ElementRef<HTMLButtonElement> | undefined) {
-    ref?.nativeElement.focus();
+    const elemento = ref?.nativeElement ?? null;
+    if (elemento !== this.elementoDialogo) {
+      this.elementoDialogo = elemento;
+      elemento?.focus();
+    }
   }
 
   ngOnInit(): void {
@@ -344,23 +309,6 @@ export class CadastroAlunoModalComponent implements OnInit, OnDestroy {
   concluir(): void {
     this.alunoCadastrado.set(null);
     this.fechar.emit(true);
-  }
-
-  async copiarSenha(campo: HTMLInputElement): Promise<void> {
-    const senha = this.alunoCadastrado()?.senhaProvisoria;
-    if (!senha) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(senha);
-      this.copiada.set(true);
-      this.falhaAoCopiar.set(false);
-    } catch {
-      this.copiada.set(false);
-      this.falhaAoCopiar.set(true);
-      campo.focus();
-      campo.select();
-    }
   }
 
   private validar(): ErrosCadastro {
