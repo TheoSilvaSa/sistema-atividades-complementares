@@ -36,6 +36,10 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByMatriculaIgnoreCase(String matricula);
+
     @Query(value = "select faixa, count(*) as quantidade from ("
         + "select case "
         + "when c.id is null or c.carga_horaria_complementar_exigida <= 0 then 'SEM_CARGA_DEFINIDA' "
