@@ -19,8 +19,10 @@ import br.edu.tcc.atividades.domain.enums.SituacaoAluno;
 import br.edu.tcc.atividades.dto.request.CadastrarAlunoRequest;
 import br.edu.tcc.atividades.dto.response.AlunoCadastradoResponse;
 import br.edu.tcc.atividades.dto.response.AlunoResumoResponse;
+import br.edu.tcc.atividades.dto.response.SenhaRedefinidaResponse;
 import br.edu.tcc.atividades.service.AlunoListagemService;
 import br.edu.tcc.atividades.service.CadastroAlunoService;
+import br.edu.tcc.atividades.service.ContaAlunoService;
 import br.edu.tcc.atividades.service.extrato.ExtratoService;
 import br.edu.tcc.atividades.web.IpOrigem;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +36,7 @@ public class CoordenacaoAlunoController {
 
     private final AlunoListagemService alunoListagemService;
     private final CadastroAlunoService cadastroAlunoService;
+    private final ContaAlunoService contaAlunoService;
     private final ExtratoService extratoService;
 
     @GetMapping
@@ -51,6 +54,14 @@ public class CoordenacaoAlunoController {
         return ResponseEntity.status(HttpStatus.CREATED)
             .cacheControl(CacheControl.noStore())
             .body(cadastroAlunoService.cadastrar(request, authentication.getName(), IpOrigem.de(httpRequest)));
+    }
+
+    @PostMapping("/{alunoId}/redefinir-senha")
+    public ResponseEntity<SenhaRedefinidaResponse> redefinirSenha(@PathVariable Long alunoId, Authentication authentication,
+                                                                  HttpServletRequest httpRequest) {
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(contaAlunoService.redefinirSenha(alunoId, authentication.getName(), IpOrigem.de(httpRequest)));
     }
 
     @GetMapping("/{alunoId}/extrato")
