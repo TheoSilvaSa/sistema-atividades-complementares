@@ -8,7 +8,6 @@ import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,7 +44,10 @@ import lombok.extern.slf4j.Slf4j;
 public class GeminiExtractionService {
 
     private static final Set<String> CONECTIVOS_NOME = Set.of("DA", "DE", "DO", "DAS", "DOS", "E");
-    private static final double LIMIAR_SIMILARIDADE_NOME = 0.5;
+    private static final Set<String> SUFIXOS_NOME =
+        Set.of("FILHO", "FILHA", "JUNIOR", "JR", "NETO", "NETA", "SOBRINHO", "SOBRINHA");
+    private static final Set<String> TITULOS_NOME =
+        Set.of("SR", "SRA", "DR", "DRA", "PROF", "PROFA", "PROFESSOR", "PROFESSORA", "ENG", "ENGA");
     private static final Set<Integer> STATUS_RETENTAVEIS = Set.of(429, 503, 504);
 
     private static final String PROMPT_TEMPLATE = """
@@ -324,23 +326,39 @@ public class GeminiExtractionService {
         if (nomeAlunoExtraido == null || nomeAlunoExtraido.isBlank()) {
             return false;
         }
-        Set<String> tokensEsperado = tokenizarNome(nomeAlunoEsperado);
-        Set<String> tokensExtraido = tokenizarNome(nomeAlunoExtraido);
+        List<String> tokensEsperado = tokenizarNome(nomeAlunoEsperado);
+        List<String> tokensExtraido = tokenizarNome(nomeAlunoExtraido);
         if (tokensEsperado.isEmpty() || tokensExtraido.isEmpty()) {
             return false;
         }
-        Set<String> intersecao = new HashSet<>(tokensEsperado);
-        intersecao.retainAll(tokensExtraido);
-        int tokensDoMenor = Math.min(tokensEsperado.size(), tokensExtraido.size());
-        double similaridade = (double) intersecao.size() / tokensDoMenor;
-        return similaridade < LIMIAR_SIMILARIDADE_NOME;
+        if (!tokensEsperado.get(0).equals(tokensExtraido.get(0))) {
+            return true;
+        }
+        Set<String> sobrenomesEsperado = sobrenomesIdentificadores(tokensEsperado);
+        if (sobrenomesEsperado.isEmpty()) {
+            return false;
+        }
+        return sobrenomesIdentificadores(tokensExtraido).stream().noneMatch(sobrenomesEsperado::contains);
     }
 
-    private Set<String> tokenizarNome(String nome) {
-        return Arrays.stream(normalizar(nome).split("\\s+"))
+    private Set<String> sobrenomesIdentificadores(List<String> tokens) {
+        return tokens.stream()
+            .skip(1)
+            .filter(token -> token.length() > 1)
+            .filter(token -> !SUFIXOS_NOME.contains(token))
+            .collect(Collectors.toSet());
+    }
+
+    private List<String> tokenizarNome(String nome) {
+        List<String> tokens = Arrays.stream(normalizar(nome).replaceAll("['’]", "").split("[^A-Z]+"))
             .filter(token -> !token.isBlank())
             .filter(token -> !CONECTIVOS_NOME.contains(token))
-            .collect(Collectors.toSet());
+            .toList();
+        int inicio = 0;
+        while (inicio < tokens.size() && TITULOS_NOME.contains(tokens.get(inicio))) {
+            inicio++;
+        }
+        return tokens.subList(inicio, tokens.size());
     }
 
     private String normalizar(String texto) {

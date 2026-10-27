@@ -171,6 +171,62 @@ class GeminiExtractionServiceTest {
         assertThat(resultado.motivoRevisao()).isNull();
     }
 
+    @ParameterizedTest(name = "[{index}] \"{0}\" × \"{1}\" → divergência={2}")
+    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+        Theo Silva                       | Gabriel Cândido Ribeiro da Silva        | true
+        Theo Silva                       | Théo da Silva Sá                        | false
+        Gabriel C. R. Silva              | Gabriel Cândido Ribeiro da Silva        | false
+        G. Silva                         | Gabriel Cândido Ribeiro da Silva        | true
+        Gabriel                          | Gabriel Cândido Ribeiro da Silva        | true
+        Gabriel C. R.                    | Gabriel Cândido Ribeiro da Silva        | true
+        SILVA, Gabriel                   | Gabriel Cândido Ribeiro da Silva        | true
+        Gabi Silva                       | Gabriel Cândido Ribeiro da Silva        | true
+        Gabriela Ribeiro da Silva        | Gabriel Cândido Ribeiro da Silva        | true
+        Ana Souza                        | Ana Maria Souza                         | false
+        Maria Souza                      | Ana Maria Souza                         | true
+        Pedro Alves                      | João Pedro Alves                        | true
+        João Alves                       | João Pedro Alves                        | false
+        Maria Santos                     | Maria dos Santos Oliveira               | false
+        Maria D'Ávila                    | Maria Dávila                            | false
+        Ana Silva                        | Ana Ribeiro-Silva                       | false
+        Gabriel Silva.                   | Gabriel Cândido Ribeiro da Silva        | false
+        Gabriel Souza Filho              | Gabriel Silva Filho                     | true
+        Gabriel Filho                    | Gabriel Cândido Ribeiro da Silva Filho  | true
+        Gabrel Silva                     | Gabriel Cândido Ribeiro da Silva        | true
+        Gabriel Cândido Ribeiro da Silva | Gabriel Silva                           | false
+        Gabriel                          | Gabriel                                 | false
+        Prof. Gabriel Silva              | Gabriel Cândido Ribeiro da Silva        | false
+        Dr. Theo Silva                   | Gabriel Cândido Ribeiro da Silva        | true
+        Sra. Ana Souza                   | Ana Maria Souza                         | false
+        """)
+    void extrairCampos_deveAvaliarDivergenciaDeNome(String nomeExtraido, String nomeCadastro, boolean divergencia) {
+        mockServer.expect(requestTo(URI_ESPERADA))
+            .andRespond(withSuccess(respostaGemini(
+                """
+                {"nomeAluno":"%s","confiancaNome":95,"cargaHoraria":40,"confiancaCargaHoraria":90,\
+                "dataEvento":"2025-03-12","confiancaDataEvento":92,"confiancaGeral":90}\
+                """.formatted(nomeExtraido)), MediaType.APPLICATION_JSON));
+
+        TextractExtractionResult resultado = geminiExtractionService.extrairCampos(TEXTO_BRUTO, nomeCadastro);
+
+        assertThat(resultado.motivoRevisao()).isEqualTo(divergencia ? MotivoRevisao.DIVERGENCIA_DADOS_ALUNO : null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\"   \""})
+    void extrairCampos_naoDeveSinalizarDivergenciaQuandoNomeExtraidoAusente(String nomeExtraidoJson) {
+        mockServer.expect(requestTo(URI_ESPERADA))
+            .andRespond(withSuccess(respostaGemini(
+                """
+                {"nomeAluno":%s,"confiancaNome":10,"cargaHoraria":40,"confiancaCargaHoraria":90,\
+                "dataEvento":"2025-03-12","confiancaDataEvento":92,"confiancaGeral":90}\
+                """.formatted(nomeExtraidoJson)), MediaType.APPLICATION_JSON));
+
+        TextractExtractionResult resultado = geminiExtractionService.extrairCampos(TEXTO_BRUTO, "Gabriel Cândido Ribeiro da Silva");
+
+        assertThat(resultado.motivoRevisao()).isNull();
+    }
+
     @Test
     void extrairCampos_deveRetornarIndisponivelQuandoChaveDeApiAusente() {
         GeminiExtractionService service = criarServico(propriedades("", 2_000, 3));
