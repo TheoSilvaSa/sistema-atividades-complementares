@@ -6,5 +6,6 @@ package br.edu.tcc.atividades.domain.enums;
 public enum AcaoUsuario {
     SENHA_ALTERADA,
     EXTRATO_PDF_BAIXADO,
-    EXTRATO_CSV_BAIXADO
+    EXTRATO_CSV_BAIXADO,
+    ALUNO_CADASTRADO
 }
