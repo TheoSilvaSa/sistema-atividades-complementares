@@ -1,13 +1,16 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
 import { Subject, of } from 'rxjs';
 
 import { AlunoResumoResponse } from '../../../core/models/dto';
 import { SituacaoAluno } from '../../../core/models/enums';
 import { Page } from '../../../core/models/page';
 import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
+import { CursoService } from '../../../core/services/curso.service';
 import { ExtratoService } from '../../../core/services/extrato.service';
 import { AlunosComponent, TAMANHO_PAGINA_ALUNOS } from './alunos.component';
+import { CadastroAlunoModalComponent } from './cadastro-aluno-modal.component';
 
 const APTA: AlunoResumoResponse = {
   id: 1,
@@ -57,6 +60,8 @@ describe('AlunosComponent', () => {
       providers: [
         { provide: AlunosCoordenacaoService, useValue: alunosService },
         { provide: ExtratoService, useValue: extratoService },
+        { provide: CursoService, useValue: { listar: () => of([]) } },
+        provideRouter([]),
       ],
     });
     fixture = TestBed.createComponent(AlunosComponent);
@@ -168,6 +173,41 @@ describe('AlunosComponent', () => {
     fixture.detectChanges();
 
     expect((elementos('baixar-extrato')[0] as HTMLButtonElement).disabled).toBeFalse();
+  });
+
+  it('abre o cadastro pelo botão "Novo aluno" sem alterar as linhas da listagem', () => {
+    expect(fixture.debugElement.query(By.directive(CadastroAlunoModalComponent))).toBeNull();
+
+    elementos('novo-aluno')[0].click();
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.directive(CadastroAlunoModalComponent))).not.toBeNull();
+    expect(elementos('linha-aluno')[0].querySelectorAll('button').length).toBe(2);
+  });
+
+  it('ao fechar depois de cadastrar, fecha o modal e recarrega a listagem com a página e os filtros atuais', () => {
+    elementos('proxima-pagina')[0].click();
+    elementos('novo-aluno')[0].click();
+    fixture.detectChanges();
+    alunosService.listar.calls.reset();
+
+    fixture.debugElement.query(By.directive(CadastroAlunoModalComponent)).componentInstance.fechar.emit(true);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.directive(CadastroAlunoModalComponent))).toBeNull();
+    expect(alunosService.listar).toHaveBeenCalledOnceWith(1, TAMANHO_PAGINA_ALUNOS, undefined, undefined);
+  });
+
+  it('ao cancelar o cadastro, fecha o modal sem recarregar a listagem', () => {
+    elementos('novo-aluno')[0].click();
+    fixture.detectChanges();
+    alunosService.listar.calls.reset();
+
+    fixture.debugElement.query(By.directive(CadastroAlunoModalComponent)).componentInstance.fechar.emit(false);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.directive(CadastroAlunoModalComponent))).toBeNull();
+    expect(alunosService.listar).not.toHaveBeenCalled();
   });
 
   it('mostra mensagem quando nenhum aluno é encontrado', () => {

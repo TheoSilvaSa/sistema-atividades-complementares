@@ -1,9 +1,10 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { API_BASE_URL } from '../config/api.config';
-import { AlunoResumoResponse } from '../models/dto';
+import { SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
+import { AlunoCadastradoResponse, AlunoResumoResponse, CadastrarAlunoRequest } from '../models/dto';
 import { SituacaoAluno } from '../models/enums';
 import { Page } from '../models/page';
 
@@ -21,5 +22,12 @@ export class AlunosCoordenacaoService {
       params = params.set('situacao', situacao);
     }
     return this.http.get<Page<AlunoResumoResponse>>(this.baseUrl, { params });
+  }
+
+  /** Os erros aparecem no próprio formulário, por isso o interceptor não mostra toast. */
+  cadastrar(request: CadastrarAlunoRequest): Observable<AlunoCadastradoResponse> {
+    return this.http.post<AlunoCadastradoResponse>(this.baseUrl, request, {
+      context: new HttpContext().set(SILENCIAR_TOAST_ERRO, true),
+    });
   }
 }
