@@ -36,6 +36,7 @@ public class AuthController {
 
         String token = jwtTokenProvider.gerarToken(usuario.getEmail(), usuario.getRole());
 
-        return ResponseEntity.ok(new TokenResponse(token, "Bearer", jwtTokenProvider.getExpirationMs()));
+        return ResponseEntity.ok(new TokenResponse(token, "Bearer", jwtTokenProvider.getExpirationMs(),
+            usuario.isDeveTrocarSenha()));
     }
 }

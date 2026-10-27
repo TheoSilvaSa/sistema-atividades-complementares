@@ -76,6 +76,7 @@ class MigracaoV9IntegrationTest {
                     """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.trocaSenhaObrigatoria").value(false))
             .andReturn().getResponse().getContentAsString();
         String token = objectMapper.readTree(resposta).get("accessToken").asText();
 

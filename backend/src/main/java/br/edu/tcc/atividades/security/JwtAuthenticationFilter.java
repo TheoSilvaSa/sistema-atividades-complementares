@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import br.edu.tcc.atividades.repository.UsuarioRepository;
+import br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String PREFIXO_BEARER = "Bearer ";
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final UsuarioRepository usuarioRepository;
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
@@ -35,16 +38,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (token != null && jwtTokenProvider.validarToken(token)) {
             String email = jwtTokenProvider.getEmail(token);
-            String role = jwtTokenProvider.getRole(token);
 
             var authentication = new UsernamePasswordAuthenticationToken(
-                email, null, List.of(new SimpleGrantedAuthority(role)));
+                email, null, List.of(new SimpleGrantedAuthority(autoridade(email, token))));
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /** Com a senha provisória pendente, o usuário fica sem a role e só alcança a troca de senha. */
+    private String autoridade(String email, String token) {
+        boolean deveTrocarSenha = usuarioRepository.buscarEstadoAcesso(email)
+            .map(EstadoAcessoUsuario::deveTrocarSenha)
+            .orElse(false);
+        return deveTrocarSenha ? TrocaSenhaObrigatoria.AUTORIDADE : jwtTokenProvider.getRole(token);
     }
 
     private String extrairToken(HttpServletRequest request) {

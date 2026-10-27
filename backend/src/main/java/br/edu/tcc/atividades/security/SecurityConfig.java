@@ -20,6 +20,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import br.edu.tcc.atividades.config.CorsProperties;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 
 @Configuration
@@ -63,12 +64,15 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/api/auth/**").permitAll()
+                .requestMatchers(HttpMethod.PUT, TrocaSenhaObrigatoria.ROTA_TROCA_SENHA)
+                    .hasAnyAuthority("ROLE_ALUNO", "ROLE_COORDENADOR", TrocaSenhaObrigatoria.AUTORIDADE)
                 .requestMatchers("/api/aluno/**").hasAuthority("ROLE_ALUNO")
                 .requestMatchers("/api/coordenacao/**").hasAuthority("ROLE_COORDENADOR")
                 .requestMatchers("/api/usuarios/**").hasAnyAuthority("ROLE_ALUNO", "ROLE_COORDENADOR")
-                .anyRequest().authenticated())
+                .anyRequest().hasAnyAuthority("ROLE_ALUNO", "ROLE_COORDENADOR"))
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint(authenticationEntryPoint)
                 .accessDeniedHandler(accessDeniedHandler))
