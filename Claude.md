@@ -10,7 +10,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS, Tailwind CSS e Chart.js 4.5 (só no painel da coordenação).
-- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V7). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V8). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL, com o banco de desenvolvimento e o de testes (ver Testes). Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
@@ -62,7 +62,8 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 
   O serviço só age enquanto houver token, então o timer e os 401 seguintes (inclusive o do polling do sino) não repetem o aviso. O destino é escolhido pela role da sessão (coordenador → `/coordenacao/login`, senão `/login`), com a URL atual como reserva.
 - **Melhoria futura conhecida:** o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido, ou emitido antes de uma troca de senha, continua válido até expirar.
-- Usuários **não** têm autocadastro: são provisionados pela base da instituição. Nesta versão, a carga é feita direto no banco. Não criar cadastro público de alunos.
+- Usuários **não** têm autocadastro. Alunos são cadastrados pela coordenação (ver Cadastro de aluno pela coordenação); coordenadores, nesta versão, ainda são carregados direto no banco. Não criar cadastro público de alunos.
+- **E-mails são sempre gravados em minúsculas e sem espaços nas pontas**, inclusive em qualquer carga ou script SQL manual (por exemplo, o futuro script de carga inicial do primeiro coordenador). O `LoginRequest` normaliza o e-mail digitado (trim + `toLowerCase(Locale.ROOT)`) e o `findByEmail` compara exatamente: um e-mail gravado com maiúscula nunca consegue logar.
 - Não deixar valor padrão de segredo em `application.yml`. Segredo com default só nos arquivos do perfil `dev` ou `test`; em produção, `JWT_SECRET` vem sempre da variável de ambiente.
 
 ---
@@ -111,19 +112,33 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - **Append-only:** entidade `LogUsuario` com `@Immutable` e sem setters; o `LogUsuarioRepository` estende `Repository` e expõe só `save` e consulta, sem update nem delete.
 - Ações (`AcaoUsuario`), validadas no banco pelo CHECK `ck_log_usuario_acao`:
   - `SENHA_ALTERADA`: troca da própria senha, com autor = alvo;
-  - `EXTRATO_PDF_BAIXADO` e `EXTRATO_CSV_BAIXADO`: download do extrato pela coordenação, com autor = coordenador e alvo = aluno.
+  - `EXTRATO_PDF_BAIXADO` e `EXTRATO_CSV_BAIXADO`: download do extrato pela coordenação, com autor = coordenador e alvo = aluno;
+  - `ALUNO_CADASTRADO` (V8): cadastro de aluno pela coordenação, com autor = coordenador e alvo = aluno criado.
 
-  Novo valor exige atualizar o CHECK numa migração. Os valores das próximas etapas (cadastro de aluno, redefinição de senha, ativação/inativação) **não** foram antecipados: essas etapas já precisarão de migração própria, que atualiza o CHECK junto.
-- **Nunca** gravar senha, hash ou token no log. O `LogUsuarioService` não recebe o `AlterarSenhaRequest`.
+  Novo valor exige atualizar o CHECK numa migração (a V8 recriou o `ck_log_usuario_acao`; a V7 não é editada). Os valores das próximas etapas (redefinição de senha, ativação/inativação) **não** foram antecipados: essas etapas já precisarão de migração própria, que atualiza o CHECK junto.
+- **Nunca** gravar senha, hash ou token no log. O `LogUsuarioService` não recebe o `AlterarSenhaRequest` nem a senha provisória.
 - **O que não é registrado:** o aluno baixando o próprio extrato (é o titular acessando os próprios dados) e as tentativas que falham com 404 ou 422.
 - O IP é extraído nos controllers por `IpOrigem.de(request)` (primeiro valor do `X-Forwarded-For`, senão o endereço remoto). Os serviços recebem só `String ipOrigem`, sem depender da API de servlet.
 - **Falha do log desfaz a ação:** `LogUsuarioService.registrar` usa `Propagation.MANDATORY`, na mesma transação da ação, como as notificações (RF14):
   - se o log falhar na troca de senha, a nova senha sofre rollback e a resposta é 500;
+  - se o log falhar no cadastro de aluno, o aluno não é criado e a resposta é 500 (sem a senha);
   - no download pela coordenação, o log é gravado antes de gerar o arquivo. Por isso os métodos `ExtratoService.exportarPdf/exportarCsv(alunoId, emailCoordenador, ipOrigem)` são `@Transactional` de escrita (os do aluno continuam `readOnly`). Se o log falhar, o arquivo não é entregue (500); se a geração falhar, o log também sofre rollback.
 - Não há endpoint nem tela para consultar o `log_usuario` nesta versão.
 - **Limitações conhecidas:**
   - o `X-Forwarded-For` é aceito sem proxy confiável, então o IP pode ser falsificado pelo cliente (mesmo comportamento do `log_auditoria`);
   - não há política de retenção nem expurgo dos registros (o IP também é dado pessoal).
+
+### Cadastro de aluno pela coordenação
+- `POST /api/coordenacao/alunos` (só `ROLE_COORDENADOR`; `CoordenacaoAlunoController` → `CadastroAlunoService`), corpo `CadastrarAlunoRequest` com `nome`, `email`, `matricula` e `cursoId`. O aluno é sempre criado com `ROLE_ALUNO`: não há campo de perfil, e um `role` no corpo é ignorado.
+- **Normalização** no construtor compacto do record, antes da Bean Validation (os tamanhos valem para o valor já normalizado): trim nos três textos e e-mail em minúsculas (`Locale.ROOT`). Validações: obrigatórios, nome ≤ 150, e-mail válido ≤ 180, matrícula ≤ 30 com `^[A-Za-z0-9./-]+$` (sem restringir a dígitos) → 400 com `errors`.
+- **Recusas com 422** (nunca 401), via `CampoRegraNegocioException`, que traz o mesmo mapa `errors` do 400 com o campo (`email`, `matricula` ou `cursoId`):
+  - e-mail ou matrícula já cadastrados, comparados ignorando maiúsculas (`existsBy…IgnoreCase`), o que também pega registros antigos gravados com maiúscula;
+  - cadastro concorrente: a violação de `uk_usuario_email`/`uk_usuario_matricula` no `saveAndFlush` é traduzida pelo nome da constraint; outra violação segue como 500;
+  - curso inexistente ("Curso não encontrado.", 422 e não 404, porque é um campo do corpo).
+- **Senha provisória** (`GeradorSenhaProvisoria`, `SecureRandom`): 12 caracteres alfanuméricos, ao menos 1 letra e 1 número (passa na regra da troca de senha), sem `0`, `O`, `o`, `1`, `l` e `I`. Só o hash BCrypt é gravado.
+- A senha em texto puro existe **somente** na resposta **201** (`AlunoCadastradoResponse`: `id`, `nome`, `email`, `matricula`, `cursoId`, `cursoNome`, `senhaProvisoria`), com `Cache-Control: no-store`. O `toString` do record a mascara; ela nunca vai para log, `log_usuario`, outra resposta ou mensagem de exceção (há teste que captura a saída do console).
+- Registro `ALUNO_CADASTRADO` no `log_usuario` na mesma transação (ver Trilha de ações sobre usuários).
+- A troca obrigatória da senha no primeiro acesso **não** existe nesta versão: o aluno entra com a provisória e pode trocá-la em Ajustes.
 
 ### Notificações (RF14)
 - **Somente na plataforma, sem e-mail.** Tabela `notificacao` (V5), uma por `(protocolo_id, tipo)`. Destinatário: o aluno dono do protocolo.
@@ -192,6 +207,9 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - Só a janela usa a URL nova. O iframe da tela e o formulário (categoria, carga, justificativa e simulação) não são tocados.
   - Limitação: com o foco dentro do PDF (iframe de outra origem), o Esc não chega ao app.
 - `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
+  - Botão "Novo aluno" na barra de busca abre o `<app-cadastro-aluno-modal>` (`features/coordenacao/alunos`), em dois passos. Ele não fecha por Esc nem por clique no fundo, só pelos botões, prende o foco e o devolve ao fechar:
+    1. formulário com nome, e-mail, matrícula e curso (dropdown com os cursos de `GET /api/coordenacao/cursos`, ordenados por nome num `computed`; sem cursos, link para `/coordenacao/cursos`). Validação no front espelhando a do back-end; os erros do servidor (400/422 com `errors`) aparecem no próprio campo, sem perder o que foi digitado. `AlunosCoordenacaoService.cadastrar` usa `SILENCIAR_TOAST_ERRO`;
+    2. senha provisória num campo somente leitura, botão "Copiar" (`navigator.clipboard`; se falhar, a senha fica selecionada com a orientação de usar Ctrl+C) e o aviso de que ela não será exibida novamente. Ao fechar, a senha é descartada e a listagem é recarregada na página e com os filtros atuais.
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar. No modal, "Sem limite na categoria" desabilita o teto e envia `tetoHoras: null`.
 - `cursos`: carga horária complementar exigida.
 
@@ -204,6 +222,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - No front, `UsuarioService.alterarSenha` usa `SILENCIAR_TOAST_ERRO`: os erros aparecem no formulário (422 pelo `detail`, 400 pelos `errors`, demais com mensagem genérica). Sucesso → toast "Senha alterada com sucesso" e formulário limpo.
 
 ### Ainda não implementado
+- **Troca obrigatória da senha provisória no primeiro acesso** (etapa 4 da gestão de contas), junto com o menu "⋮" nas linhas da listagem de alunos.
 - **Confiança média da IA no painel da coordenação:** ficou de fora dos gráficos desta versão. Se for feita, deve ser uma média agregada de `documento.confianca_ocr` no mesmo endpoint.
 
 ---
@@ -216,7 +235,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `@Valid` e Bean Validation (`jakarta.validation.*`) em todos os DTOs de entrada.
 - Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404) e `DuplicidadeDocumentoException` (409).
 - Lógica de cálculo só na Strategy e no `RegraCalculoService`. Integração com IA só via `TextractService`/`GeminiExtractionService`.
-- Mudança de esquema = **nova** migração Flyway (`V8__...`). Nunca editar migrações já aplicadas.
+- Mudança de esquema = **nova** migração Flyway (`V9__...`). Nunca editar migrações já aplicadas.
 
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
@@ -226,7 +245,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 307 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 355 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - **Banco exclusivo de testes:** a suíte usa `atividades_complementares_test`, no mesmo container, host, porta e usuário do banco de desenvolvimento, que nunca é tocado pelos testes. O nome vem de `TEST_DB_NAME` (variável própria, para um `DB_NAME` exportado não levar os testes ao banco de dev); `DB_HOST`, `DB_PORT`, `DB_USERNAME` e `DB_PASSWORD` valem para os dois.
   - As classes usam `@ActiveProfiles({"dev", "test"})`: o último perfil prevalece, então o datasource do `application-test.yml` sobrescreve o do dev. Manter o `test` por último.
   - Ambiente novo (volume vazio): o `docker-compose.yml` monta `docker/postgres/init` em `/docker-entrypoint-initdb.d`, e o `01-criar-banco-de-testes.sql` cria o banco. Volume já existente (o init não roda de novo): criar uma vez com `docker exec atividades-complementares-db psql -U atividades_user -d postgres -c "CREATE DATABASE atividades_complementares_test"`. O Flyway aplica as migrações no banco de testes na primeira execução.
@@ -234,7 +253,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - Testes não podem depender de dados do banco de dev: o banco de testes só tem o que as migrações e os próprios testes criam.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 172 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 192 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
