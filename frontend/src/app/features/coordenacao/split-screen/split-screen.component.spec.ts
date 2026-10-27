@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 
 import { SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
-import { StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
+import { MotivoRevisao, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { ExtratoService } from '../../../core/services/extrato.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -147,6 +147,39 @@ describe('SplitScreenComponent', () => {
     fixture.detectChanges();
     expect(saldo()).toContain('Sem limite');
     expect(saldo()).not.toContain('null');
+  });
+
+  describe('nome do aluno', () => {
+    function nomeDetectado(): HTMLElement {
+      return elemento<HTMLElement>('[data-testid="nome-detectado"]')!;
+    }
+
+    it('mostra o nome do cadastro abaixo do nome detectado, sem destaque quando não há divergência', () => {
+      expect(elemento('[data-testid="nome-cadastro"]')?.textContent?.trim()).toBe(DADOS.alunoNome);
+      expect(nomeDetectado().textContent?.trim()).toBe('Théo Silva');
+      expect(nomeDetectado().classList).not.toContain('bg-amber-100');
+      expect(nomeDetectado().getAttribute('title')).toBeNull();
+    });
+
+    it('destaca o nome detectado quando o motivo da revisão é divergência de dados do aluno', () => {
+      criar({
+        ...DADOS,
+        alunoNome: 'Gabriel Cândido Ribeiro da Silva',
+        nomeAlunoDetectado: 'Theo Silva',
+        status: StatusProtocolo.REVISAO_NECESSARIA,
+        motivoRevisao: MotivoRevisao.DIVERGENCIA_DADOS_ALUNO,
+      });
+
+      expect(nomeDetectado().classList).toContain('bg-amber-100');
+      expect(nomeDetectado().getAttribute('title')).toBe('Não confere com o nome do cadastro');
+      expect(elemento('[data-testid="nome-cadastro"]')?.textContent?.trim()).toBe('Gabriel Cândido Ribeiro da Silva');
+    });
+
+    it('não destaca o nome detectado por outros motivos de revisão', () => {
+      criar({ ...DADOS, status: StatusProtocolo.REVISAO_NECESSARIA, motivoRevisao: MotivoRevisao.BAIXA_CONFIANCA_OCR });
+
+      expect(nomeDetectado().classList).not.toContain('bg-amber-100');
+    });
   });
 
   describe('iframe do documento original', () => {

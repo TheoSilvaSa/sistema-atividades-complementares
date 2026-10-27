@@ -10,7 +10,13 @@ import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.s
 import { TriagemService } from '../../../core/services/triagem.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
-import { AcaoAuditoria, ModoCalculoCategoria, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
+import {
+  AcaoAuditoria,
+  ModoCalculoCategoria,
+  MotivoRevisao,
+  StatusPreliminarSugestao,
+  StatusProtocolo,
+} from '../../../core/models/enums';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
@@ -89,11 +95,21 @@ const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a jan
             <dl class="grid grid-cols-[1fr_auto] items-center gap-y-3 text-sm">
               <dt class="text-slate-500">Nome detectado</dt>
               <dd class="flex items-center justify-end gap-2 text-slate-800">
-                <span>{{ d.nomeAlunoDetectado ?? '—' }}</span>
+                <span
+                  data-testid="nome-detectado"
+                  [class.rounded]="nomeDivergente()"
+                  [class.bg-amber-100]="nomeDivergente()"
+                  [class.px-2]="nomeDivergente()"
+                  [class.font-semibold]="nomeDivergente()"
+                  [class.text-amber-800]="nomeDivergente()"
+                  [attr.title]="nomeDivergente() ? 'Não confere com o nome do cadastro' : null"
+                >{{ d.nomeAlunoDetectado ?? '—' }}</span>
                 <span class="rounded-full px-2 py-0.5 text-xs font-semibold" [class]="confiancaBadgeClass(d.confiancaNome)">
                   {{ d.confiancaNome ?? 0 }}%
                 </span>
               </dd>
+              <dt class="text-slate-500">Nome no cadastro</dt>
+              <dd class="text-right text-slate-800" data-testid="nome-cadastro">{{ d.alunoNome }}</dd>
               <dt class="text-slate-500">Carga horária</dt>
               <dd class="flex items-center justify-end gap-2 text-slate-800">
                 <span>{{ d.cargaHorariaDetectada ? (d.cargaHorariaDetectada + 'h') : '—' }}</span>
@@ -275,6 +291,10 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
     const status = this.dados()?.status;
     return status === StatusProtocolo.APROVADO || status === StatusProtocolo.REJEITADO;
   });
+
+  protected readonly nomeDivergente = computed(
+    () => this.dados()?.motivoRevisao === MotivoRevisao.DIVERGENCIA_DADOS_ALUNO,
+  );
 
   protected categoriaSelecionada: number | null = null;
   protected cargaHorariaEditavel: number | null = null;

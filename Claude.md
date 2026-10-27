@@ -34,7 +34,12 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 6. `avaliarGatilhos`, nesta ordem:
    - confiança geral < `TEXTRACT_MIN_CONFIDENCE` (80) → `BAIXA_CONFIANCA_OCR`;
    - carga horária nula → `CARGA_HORARIA_NAO_IDENTIFICADA`;
-   - similaridade de nome (tokens, sem acentos e conectivos) < 0,5 → `DIVERGENCIA_DADOS_ALUNO`.
+   - nome extraído que não confere com o cadastro → `DIVERGENCIA_DADOS_ALUNO`. Princípio: na dúvida, divergência (só leva à revisão manual, nunca rejeita). Regra em `divergeDosDadosDoAluno`:
+     - normalização dos dois nomes: sem acentos, em maiúsculas, apóstrofo removido (D'Ávila → DAVILA), qualquer outro caractere que não seja letra vira separador (pontos, vírgulas, hífens), conectivos (`DA`, `DE`, `DO`, `DAS`, `DOS`, `E`) descartados e títulos no início (`TITULOS_NOME`: Sr., Sra., Dr., Dra., Prof., Profa., Professor(a), Eng., Enga.) ignorados. Os tokens ficam em ordem;
+     - nome extraído nulo ou sem tokens → sem divergência;
+     - o primeiro nome do extraído tem de ser igual ao do cadastro (uma inicial, como "G. Silva", não confere);
+     - sobrenomes identificadores = demais tokens com 2 letras ou mais e fora de `SUFIXOS_NOME` (Filho, Filha, Júnior, Jr, Neto, Neta, Sobrinho, Sobrinha). Pelo menos um do extraído tem de estar entre os do cadastro. Extraído só com o primeiro nome (ou com iniciais e sufixos) → divergência; cadastro sem sobrenome identificador → basta o primeiro nome;
+     - viram divergência, de propósito: "Theo Silva" × "Gabriel Cândido Ribeiro da Silva", apelidos, ordem invertida ("SILVA, Gabriel"), o segundo prenome no lugar do primeiro ("Pedro Alves" × "João Pedro Alves") e erros de grafia do OCR. Risco conhecido: a regra não distingue prenome de sobrenome, então "Ana Maria" passa contra "Ana Maria Souza".
 7. Falha do Textract (`SdkException`/timeout de 10 s), Gemini indisponível (ver abaixo), resposta inválida do Gemini ou chave do Gemini ausente → `TextractExtractionResult.indisponivel()` → `TEXTRACT_INDISPONIVEL`. A aplicação **nunca** deve falhar o envio por indisponibilidade da IA.
 8. Categoria de `HORAS_FIXAS` cujo único problema foi carga ausente: assume `horasFixasPorComprovante` e não vai para revisão.
 
@@ -227,6 +232,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - desempenho da IA: percentual que foi direto para auditoria e barras por motivo de revisão.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura). Aluno, categoria e avaliador vêm junto com os protocolos (`@EntityGraph` em `buscarPorFiltros`, com `countQuery` explícito): 2 consultas por página.
 - `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
+  - Em "Inferências do OCR", a linha "Nome no cadastro" fica logo abaixo de "Nome detectado". O nome detectado ganha destaque âmbar (com o `title` "Não confere com o nome do cadastro") quando `motivoRevisao` é `DIVERGENCIA_DADOS_ALUNO`, pelo `computed` `nomeDivergente`. A regra de nome **não** é repetida no front-end. Como o motivo é um só e segue a ordem dos gatilhos, uma divergência mascarada por `BAIXA_CONFIANCA_OCR` ou `CARGA_HORARIA_NAO_IDENTIFICADA` não recebe destaque; a comparação lado a lado continua visível.
   - Botão "Expandir" no quadro "Documento original", também nos protocolos já decididos: abre o `<app-visualizador-documento>` (`shared/components`), uma janela modal de ~95vw × 90vh em `z-40`, abaixo dos toasts. Ela fecha pelo botão "Fechar", pelo Esc ou por clique no fundo, prende o foco e o devolve ao botão ao fechar.
   - Como a presignedUrl expira em 300 s, cada abertura busca uma URL nova com `TriagemService.renovarUrlDocumento`, que chama o mesmo `GET .../split-screen` (só leitura: não gera log nem muda status) com `SILENCIAR_TOAST_ERRO`. Durante a busca, a janela mostra um indicador; em caso de erro, uma mensagem própria.
   - Só a janela usa a URL nova. O iframe da tela e o formulário (categoria, carga, justificativa e simulação) não são tocados.
@@ -272,7 +278,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 424 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 452 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - **Banco exclusivo de testes:** a suíte usa `atividades_complementares_test`, no mesmo container, host, porta e usuário do banco de desenvolvimento, que nunca é tocado pelos testes. O nome vem de `TEST_DB_NAME` (variável própria, para um `DB_NAME` exportado não levar os testes ao banco de dev); `DB_HOST`, `DB_PORT`, `DB_USERNAME` e `DB_PASSWORD` valem para os dois.
   - As classes usam `@ActiveProfiles({"dev", "test"})`: o último perfil prevalece, então o datasource do `application-test.yml` sobrescreve o do dev. Manter o `test` por último.
   - Ambiente novo (volume vazio): o `docker-compose.yml` monta `docker/postgres/init` em `/docker-entrypoint-initdb.d`, e o `01-criar-banco-de-testes.sql` cria o banco. Volume já existente (o init não roda de novo): criar uma vez com `docker exec atividades-complementares-db psql -U atividades_user -d postgres -c "CREATE DATABASE atividades_complementares_test"`. O Flyway aplica as migrações no banco de testes na primeira execução.
@@ -280,7 +286,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - Testes não podem depender de dados do banco de dev: o banco de testes só tem o que as migrações e os próprios testes criam.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 252 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 255 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
