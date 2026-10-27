@@ -34,7 +34,12 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 6. `avaliarGatilhos`, nesta ordem:
    - confiança geral < `TEXTRACT_MIN_CONFIDENCE` (80) → `BAIXA_CONFIANCA_OCR`;
    - carga horária nula → `CARGA_HORARIA_NAO_IDENTIFICADA`;
-   - similaridade de nome (tokens, sem acentos e conectivos) < 0,5 → `DIVERGENCIA_DADOS_ALUNO`.
+   - nome extraído que não confere com o cadastro → `DIVERGENCIA_DADOS_ALUNO`. Princípio: na dúvida, divergência (só leva à revisão manual, nunca rejeita). Regra em `divergeDosDadosDoAluno`:
+     - normalização dos dois nomes: sem acentos, em maiúsculas, apóstrofo removido (D'Ávila → DAVILA), qualquer outro caractere que não seja letra vira separador (pontos, vírgulas, hífens), conectivos (`DA`, `DE`, `DO`, `DAS`, `DOS`, `E`) descartados e títulos no início (`TITULOS_NOME`: Sr., Sra., Dr., Dra., Prof., Profa., Professor(a), Eng., Enga.) ignorados. Os tokens ficam em ordem;
+     - nome extraído nulo ou sem tokens → sem divergência;
+     - o primeiro nome do extraído tem de ser igual ao do cadastro (uma inicial, como "G. Silva", não confere);
+     - sobrenomes identificadores = demais tokens com 2 letras ou mais e fora de `SUFIXOS_NOME` (Filho, Filha, Júnior, Jr, Neto, Neta, Sobrinho, Sobrinha). Pelo menos um do extraído tem de estar entre os do cadastro. Extraído só com o primeiro nome (ou com iniciais e sufixos) → divergência; cadastro sem sobrenome identificador → basta o primeiro nome;
+     - viram divergência, de propósito: "Theo Silva" × "Gabriel Cândido Ribeiro da Silva", apelidos, ordem invertida ("SILVA, Gabriel"), o segundo prenome no lugar do primeiro ("Pedro Alves" × "João Pedro Alves") e erros de grafia do OCR. Risco conhecido: a regra não distingue prenome de sobrenome, então "Ana Maria" passa contra "Ana Maria Souza".
 7. Falha do Textract (`SdkException`/timeout de 10 s), Gemini indisponível (ver abaixo), resposta inválida do Gemini ou chave do Gemini ausente → `TextractExtractionResult.indisponivel()` → `TEXTRACT_INDISPONIVEL`. A aplicação **nunca** deve falhar o envio por indisponibilidade da IA.
 8. Categoria de `HORAS_FIXAS` cujo único problema foi carga ausente: assume `horasFixasPorComprovante` e não vai para revisão.
 
