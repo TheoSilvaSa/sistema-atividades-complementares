@@ -280,7 +280,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - Testes não podem depender de dados do banco de dev: o banco de testes só tem o que as migrações e os próprios testes criam.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 248 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 252 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
