@@ -10,7 +10,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS, Tailwind CSS e Chart.js 4.5 (só no painel da coordenação).
-- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V8). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V9). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL, com o banco de desenvolvimento e o de testes (ver Testes). Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
@@ -55,13 +55,17 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Respostas de segurança em ProblemDetail (RFC 7807):
   - sem token, token malformado, assinado com outra chave ou expirado → **401** com `WWW-Authenticate: Bearer` (`ProblemDetailAuthenticationEntryPoint`). O `JwtAuthenticationFilter` não rejeita o token: só deixa de autenticar, e o entry point responde;
   - token válido em rota de outro perfil → **403** (`ProblemDetailAccessDeniedHandler`);
+  - senha provisória ainda não trocada → **403** com `codigo: "TROCA_SENHA_OBRIGATORIA"` (ver Troca obrigatória da senha provisória);
   - login com credenciais inválidas → **401** "Credenciais inválidas." (`GlobalExceptionHandler`).
+- **A regra final do `SecurityConfig` exige `ROLE_ALUNO` ou `ROLE_COORDENADOR`** (`anyRequest().hasAnyAuthority(...)`), e não só `authenticated()`. Quem está com a senha provisória pendente fica autenticado só com a autoridade `TROCA_SENHA_PENDENTE`, sem role; com `authenticated()`, qualquer rota fora de `/api/auth`, `/api/aluno`, `/api/coordenacao` e `/api/usuarios` ficaria liberada para ele. Para os demais usuários não muda nada (todo token traz uma das duas roles), e sem token continua 401. Não voltar a regra para `authenticated()`.
+- **O dispatch para `/error` é liberado** (`dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()`). O redirecionamento interno para `/error` (`sendError` ou exceção que escapa do Spring MVC, como uma falha do banco no `JwtAuthenticationFilter`) acontece depois que a cadeia já limpou o contexto de segurança; sem a liberação, todo erro desse tipo virava 401 e o front-end encerrava a sessão. O acesso direto a `/error` continua exigindo role (`ErrorDispatchIntegrationTest`, com servidor real). Os erros do Spring MVC, inclusive as validações do `PUT /api/usuarios/me/senha`, não passam por `/error`: são tratados no `GlobalExceptionHandler`.
 - No front-end, o `SessaoService` encerra a sessão (logout, toast "Sua sessão expirou. Faça login novamente." e redirecionamento) em dois casos:
   - quando o `exp` do JWT chega: há um timer, e o prazo é conferido também a cada navegação e quando a aba volta a ficar visível, porque o navegador atrasa os timers de abas em segundo plano. O token vencido encontrado ao abrir o app é mantido pelo `AuthService` (com `autenticado()` falso) e encerrado com o mesmo aviso na primeira navegação;
   - no primeiro 401, que o `errorInterceptor` repassa ao serviço.
 
   O serviço só age enquanto houver token, então o timer e os 401 seguintes (inclusive o do polling do sino) não repetem o aviso. O destino é escolhido pela role da sessão (coordenador → `/coordenacao/login`, senão `/login`), com a URL atual como reserva.
-- **Melhoria futura conhecida:** o `JwtAuthenticationFilter` não consulta o banco, então o token de um usuário removido, ou emitido antes de uma troca de senha, continua válido até expirar.
+- O `JwtAuthenticationFilter` faz **uma consulta ao banco por requisição autenticada** (`UsuarioRepository.buscarEstadoAcesso`, projeção `EstadoAcessoUsuario` pelo índice único do e-mail) para ler a flag de troca de senha. E-mail sem cadastro mantém o comportamento anterior (autentica com a role do token). A etapa 5 (ativar/inativar) deve acrescentar campos a essa mesma projeção, sem nova consulta.
+- **Melhoria futura conhecida (etapa 5):** o filtro ainda não invalida tokens. O token de um usuário removido, ou emitido antes de uma troca ou redefinição de senha, continua assinado e válido até expirar. Depois de uma redefinição, ele fica preso à troca obrigatória; mas, assim que o aluno troca a senha, qualquer token antigo dele volta a dar acesso total até expirar. A correção prevista é comparar o `iat` do token com uma data de alteração de senha gravada no usuário.
 - Usuários **não** têm autocadastro. Alunos são cadastrados pela coordenação (ver Cadastro de aluno pela coordenação); coordenadores, nesta versão, ainda são carregados direto no banco. Não criar cadastro público de alunos.
 - **E-mails são sempre gravados em minúsculas e sem espaços nas pontas**, inclusive em qualquer carga ou script SQL manual (por exemplo, o futuro script de carga inicial do primeiro coordenador). O `LoginRequest` normaliza o e-mail digitado (trim + `toLowerCase(Locale.ROOT)`) e o `findByEmail` compara exatamente: um e-mail gravado com maiúscula nunca consegue logar.
 - Não deixar valor padrão de segredo em `application.yml`. Segredo com default só nos arquivos do perfil `dev` ou `test`; em produção, `JWT_SECRET` vem sempre da variável de ambiente.
@@ -113,15 +117,17 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Ações (`AcaoUsuario`), validadas no banco pelo CHECK `ck_log_usuario_acao`:
   - `SENHA_ALTERADA`: troca da própria senha, com autor = alvo;
   - `EXTRATO_PDF_BAIXADO` e `EXTRATO_CSV_BAIXADO`: download do extrato pela coordenação, com autor = coordenador e alvo = aluno;
-  - `ALUNO_CADASTRADO` (V8): cadastro de aluno pela coordenação, com autor = coordenador e alvo = aluno criado.
+  - `ALUNO_CADASTRADO` (V8): cadastro de aluno pela coordenação, com autor = coordenador e alvo = aluno criado;
+  - `SENHA_REDEFINIDA` (V9): redefinição da senha de um aluno pela coordenação, com autor = coordenador e alvo = aluno.
 
-  Novo valor exige atualizar o CHECK numa migração (a V8 recriou o `ck_log_usuario_acao`; a V7 não é editada). Os valores das próximas etapas (redefinição de senha, ativação/inativação) **não** foram antecipados: essas etapas já precisarão de migração própria, que atualiza o CHECK junto.
+  Novo valor exige atualizar o CHECK numa migração (a V8 e a V9 recriaram o `ck_log_usuario_acao`; V7 e V8 não são editadas). Os valores da ativação/inativação (etapa 5) **não** foram antecipados: essa etapa precisará de migração própria, que atualiza o CHECK junto.
 - **Nunca** gravar senha, hash ou token no log. O `LogUsuarioService` não recebe o `AlterarSenhaRequest` nem a senha provisória.
 - **O que não é registrado:** o aluno baixando o próprio extrato (é o titular acessando os próprios dados) e as tentativas que falham com 404 ou 422.
 - O IP é extraído nos controllers por `IpOrigem.de(request)` (primeiro valor do `X-Forwarded-For`, senão o endereço remoto). Os serviços recebem só `String ipOrigem`, sem depender da API de servlet.
 - **Falha do log desfaz a ação:** `LogUsuarioService.registrar` usa `Propagation.MANDATORY`, na mesma transação da ação, como as notificações (RF14):
   - se o log falhar na troca de senha, a nova senha sofre rollback e a resposta é 500;
   - se o log falhar no cadastro de aluno, o aluno não é criado e a resposta é 500 (sem a senha);
+  - se o log falhar na redefinição de senha, o hash e a flag continuam como estavam e a resposta é 500 (sem a senha);
   - no download pela coordenação, o log é gravado antes de gerar o arquivo. Por isso os métodos `ExtratoService.exportarPdf/exportarCsv(alunoId, emailCoordenador, ipOrigem)` são `@Transactional` de escrita (os do aluno continuam `readOnly`). Se o log falhar, o arquivo não é entregue (500); se a geração falhar, o log também sofre rollback.
 - Não há endpoint nem tela para consultar o `log_usuario` nesta versão.
 - **Limitações conhecidas:**
@@ -138,7 +144,26 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - **Senha provisória** (`GeradorSenhaProvisoria`, `SecureRandom`): 12 caracteres alfanuméricos, ao menos 1 letra e 1 número (passa na regra da troca de senha), sem `0`, `O`, `o`, `1`, `l` e `I`. Só o hash BCrypt é gravado.
 - A senha em texto puro existe **somente** na resposta **201** (`AlunoCadastradoResponse`: `id`, `nome`, `email`, `matricula`, `cursoId`, `cursoNome`, `senhaProvisoria`), com `Cache-Control: no-store`. O `toString` do record a mascara; ela nunca vai para log, `log_usuario`, outra resposta ou mensagem de exceção (há teste que captura a saída do console).
 - Registro `ALUNO_CADASTRADO` no `log_usuario` na mesma transação (ver Trilha de ações sobre usuários).
-- A troca obrigatória da senha no primeiro acesso **não** existe nesta versão: o aluno entra com a provisória e pode trocá-la em Ajustes.
+- O aluno nasce com `deve_trocar_senha = TRUE`: no primeiro acesso, só consegue trocar a senha provisória (ver Troca obrigatória da senha provisória).
+
+### Redefinição de senha pela coordenação
+- `POST /api/coordenacao/alunos/{alunoId}/redefinir-senha` (só `ROLE_COORDENADOR`; `CoordenacaoAlunoController` → `ContaAlunoService`), sem corpo. O `{alunoId}` na rota segue o padrão de `/{alunoId}/extrato`; é POST porque cada chamada gera uma senha diferente.
+- Só redefine senha de `ROLE_ALUNO`. Id inexistente ou de coordenador → **404** com a mesma mensagem ("Aluno não encontrado: id=…"), sem revelar que o id existe. O coordenador troca a própria senha em Ajustes.
+- Gera a senha com o mesmo `GeradorSenhaProvisoria`, grava só o hash, liga `deve_trocar_senha` e registra `SENHA_REDEFINIDA` no `log_usuario` na mesma transação. Só altera `senha_hash` e `deve_trocar_senha`: protocolos, documentos, horas e notificações do aluno ficam intactos, e nenhuma notificação é gerada.
+- Resposta **200** `SenhaRedefinidaResponse` (`id`, `nome`, `email`, `matricula`, `senhaProvisoria`) com `Cache-Control: no-store`, mesmas proteções da senha do cadastro (`toString` mascarado, fora de logs e exceções, teste com captura do console).
+- Sessão do aluno aberta no momento da redefinição: como a flag é lida do banco a cada requisição, a chamada seguinte do token antigo já recebe o 403 de troca obrigatória, e para sair dela é preciso a senha nova. Dois coordenadores redefinindo ao mesmo tempo: vale a última gravação, as duas ficam no log, e a primeira senha exibida deixa de valer.
+
+### Troca obrigatória da senha provisória
+- Coluna `usuario.deve_trocar_senha` (V9, `BOOLEAN NOT NULL DEFAULT FALSE`). Liga no cadastro de aluno e na redefinição de senha; desliga no `PUT /api/usuarios/me/senha` bem-sucedido. **Todos os usuários existentes antes da V9 ficaram com FALSE de propósito**, inclusive alunos cadastrados na etapa 3: nenhum usuário existente foi obrigado a trocar a senha. O `DEFAULT FALSE` também vale para `INSERT` manual que não cite a coluna (como o futuro script de carga do primeiro coordenador).
+- **Bloqueio no back-end:** com a flag ligada, o `JwtAuthenticationFilter` autentica o usuário só com `TROCA_SENHA_PENDENTE` (constantes em `TrocaSenhaObrigatoria`), e o `SecurityConfig` libera para ela apenas `PUT /api/usuarios/me/senha`. Todo o resto responde **403** com `codigo: "TROCA_SENHA_OBRIGATORIA"` e `detail` "Troque a senha provisória para continuar." (nunca 401, que encerraria a sessão no front). O 403 de role trocada continua sem `codigo`.
+- A troca continua exigindo a senha atual (a provisória): reaproveita o mesmo endpoint e as mesmas validações, e impede quem tem um token antigo, depois de uma redefinição, de assumir a conta.
+- Depois da troca, o **mesmo token** volta a ter acesso total na hora (a flag é lida do banco), sem novo login. O `PUT` continua 204.
+- O login informa a troca em `TokenResponse.trocaSenhaObrigatoria`.
+- **Recuperação de emergência** (por exemplo, coordenador com a flag ligada por engano e sem a senha): `UPDATE usuario SET deve_trocar_senha = FALSE WHERE email = '...';`. Vale na requisição seguinte, sem novo login. Nenhum fluxo da aplicação liga a flag de um coordenador.
+- **Front-end:** o `AuthService` guarda a flag do login em `localStorage` (`tcc_troca_senha`, para o F5) e a expõe em `trocaSenhaObrigatoria`; `logout()` a limpa.
+  - `alunoGuard`/`coordenadorGuard` mandam para `/trocar-senha` quando a flag está ligada; o `trocaSenhaGuard` dessa rota manda para o login sem sessão válida e para o início do perfil sem troca pendente. Login e `/acesso-negado` não têm guard: não há laço de redirecionamento.
+  - `/trocar-senha` (`TrocaSenhaObrigatoriaComponent`, em `features/shared`) fica **fora dos layouts**: sem menus, sino ou polling. A única chamada à API é o `PUT` da senha. Usa o `<app-ajustes [obrigatorio]="true">`, que troca os textos e emite `senhaAlterada`; a página então limpa a flag e vai para o início do perfil. Tem "Sair".
+  - O `errorInterceptor` trata o 403 com esse `codigo` chamando `SessaoService.exigirTrocaSenha()` (liga a flag e navega para `/trocar-senha`, sem toast, mesmo em requisição silenciosa). Nos downloads, o corpo chega como Blob e é lido antes da decisão; o `ExtratoService` não mostra o próprio toast nesse caso. Se a flag local se perder, o primeiro 403 a religa.
 
 ### Notificações (RF14)
 - **Somente na plataforma, sem e-mail.** Tabela `notificacao` (V5), uma por `(protocolo_id, tipo)`. Destinatário: o aluno dono do protocolo.
@@ -209,20 +234,22 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `alunos`: listagem paginada com nome, matrícula, curso, horas aprovadas × exigidas e situação, busca por nome ou matrícula, filtro por situação e botões "Extrato PDF" e "Extrato CSV" por linha.
   - Botão "Novo aluno" na barra de busca abre o `<app-cadastro-aluno-modal>` (`features/coordenacao/alunos`), em dois passos. Ele não fecha por Esc nem por clique no fundo, só pelos botões, prende o foco e o devolve ao fechar:
     1. formulário com nome, e-mail, matrícula e curso (dropdown com os cursos de `GET /api/coordenacao/cursos`, ordenados por nome num `computed`; sem cursos, link para `/coordenacao/cursos`). Validação no front espelhando a do back-end; os erros do servidor (400/422 com `errors`) aparecem no próprio campo, sem perder o que foi digitado. `AlunosCoordenacaoService.cadastrar` usa `SILENCIAR_TOAST_ERRO`;
-    2. senha provisória num campo somente leitura, botão "Copiar" (`navigator.clipboard`; se falhar, a senha fica selecionada com a orientação de usar Ctrl+C) e o aviso de que ela não será exibida novamente. Ao fechar, a senha é descartada e a listagem é recarregada na página e com os filtros atuais.
+    2. senha provisória no `<app-senha-provisoria>` (campo somente leitura, botão "Copiar" com `navigator.clipboard`; se falhar, a senha fica selecionada com a orientação de usar Ctrl+C; aviso de que ela não será exibida novamente e de que o aluno terá de trocá-la no próximo acesso). Ao fechar, a senha é descartada e a listagem é recarregada na página e com os filtros atuais.
+  - Cada linha termina com o botão "⋮" (`<app-menu-acoes>`, `shared/components/menu-acoes`), depois dos botões de extrato. O estado aberto fica no pai (`menuAbertoId`), então abrir o menu de outra linha fecha o anterior. Fecha por clique fora, Esc (devolvendo o foco ao botão), Tab, rolagem e ao escolher um item; abre com o foco no primeiro item e navega com setas, Home e End (`aria-haspopup`/`aria-expanded`/`aria-controls`). Usa posição fixa calculada a partir do botão, porque o contêiner da tabela tem `overflow-hidden`. Itens numa constante (`ACOES_ALUNO`), hoje só "Redefinir senha"; a etapa 5 acrescenta "Inativar/Ativar conta" (rótulo por linha, que deve vir de um `computed`, nunca de método no template).
+  - "Redefinir senha" abre o `<app-redefinir-senha-modal>`: confirmação ("Gerar nova senha para <nome>? …") e depois a senha no mesmo `<app-senha-provisoria>` do cadastro. Mesmas regras do cadastro: só fecha pelos botões, prende o foco e o devolve, descarta a senha ao fechar; erros no próprio modal (`AlunosCoordenacaoService.redefinirSenha` com `SILENCIAR_TOAST_ERRO`). A listagem não é recarregada, porque nada nela muda.
 - `categorias`: CRUD com busca, filtros, modal e ativar/desativar. No modal, "Sem limite na categoria" desabilita o teto e envia `tetoHoras: null`.
 - `cursos`: carga horária complementar exigida.
 
 ### Comum aos dois perfis
 - Menu do usuário na `nav-bar`: o e-mail é um botão ("▾", `aria-haspopup`/`aria-expanded`) que abre um dropdown com "Ajustes" (`ajustesPath` vindo de cada layout); "Sair" fica fora do menu. Fecha com Esc (devolvendo o foco ao botão), com clique fora e ao escolher a opção. No portal do aluno, menu e sino nunca ficam abertos juntos: o sino é projetado no `ng-content`, e o `document:click` de cada um fecha o outro.
 - `ajustes` (`/aluno/ajustes` e `/coordenacao/ajustes`, mesmo `AjustesComponent` em `features/shared`): troca da própria senha com senha atual, nova senha e confirmação.
-  - Endpoint `PUT /api/usuarios/me/senha` (`UsuarioController` → `UsuarioService`), usuário identificado pelo token, corpo `AlterarSenhaRequest` com `senhaAtual` e `novaSenha` (a confirmação é só do front). Sucesso → **204**; o usuário continua logado. A troca é registrada no `log_usuario` (`SENHA_ALTERADA`), sem senha nem hash.
+  - Endpoint `PUT /api/usuarios/me/senha` (`UsuarioController` → `UsuarioService`), usuário identificado pelo token, corpo `AlterarSenhaRequest` com `senhaAtual` e `novaSenha` (a confirmação é só do front). Sucesso → **204**; o usuário continua logado e a troca obrigatória, se pendente, é desligada. A troca é registrada no `log_usuario` (`SENHA_ALTERADA`), sem senha nem hash.
   - A senha atual é só `@NotBlank` e conferida com BCrypt, sem regra de formato, para senhas antigas fora do padrão. A nova senha tem de 8 a 72 caracteres, com letras e números (Bean Validation → 400 com `errors`), e no máximo 72 bytes em UTF-8 (limite do BCrypt → 422).
   - Senha atual incorreta ou nova igual à atual → **422**, nunca 401, porque o `errorInterceptor` encerraria a sessão. O login não tem validação de formato.
   - No front, `UsuarioService.alterarSenha` usa `SILENCIAR_TOAST_ERRO`: os erros aparecem no formulário (422 pelo `detail`, 400 pelos `errors`, demais com mensagem genérica). Sucesso → toast "Senha alterada com sucesso" e formulário limpo.
 
 ### Ainda não implementado
-- **Troca obrigatória da senha provisória no primeiro acesso** (etapa 4 da gestão de contas), junto com o menu "⋮" nas linhas da listagem de alunos.
+- **Ativação/inativação de contas com bloqueio imediato e invalidação de tokens antigos** (etapa 5 da gestão de contas), com o item "Inativar/Ativar conta" no menu "⋮" da listagem de alunos.
 - **Confiança média da IA no painel da coordenação:** ficou de fora dos gráficos desta versão. Se for feita, deve ser uma média agregada de `documento.confianca_ocr` no mesmo endpoint.
 
 ---
@@ -235,17 +262,17 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - `@Valid` e Bean Validation (`jakarta.validation.*`) em todos os DTOs de entrada.
 - Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404) e `DuplicidadeDocumentoException` (409).
 - Lógica de cálculo só na Strategy e no `RegraCalculoService`. Integração com IA só via `TextractService`/`GeminiExtractionService`.
-- Mudança de esquema = **nova** migração Flyway (`V9__...`). Nunca editar migrações já aplicadas.
+- Mudança de esquema = **nova** migração Flyway (`V10__...`). Nunca editar migrações já aplicadas.
 
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
-- Rotas protegidas por `alunoGuard`/`coordenadorGuard`. O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Expiração de sessão (timer do `exp` ou 401) só pelo `SessaoService`, iniciado no `AppComponent`. O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
+- Rotas protegidas por `alunoGuard`/`coordenadorGuard` (e `/trocar-senha` pelo `trocaSenhaGuard`). O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Expiração de sessão (timer do `exp` ou 401) só pelo `SessaoService`, iniciado no `AppComponent`. O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
 - Gráficos só pelo `<app-grafico>` (`shared/components/grafico`), que usa o Chart.js direto: registra apenas os controladores de barras e rosca, roda fora da zona do Angular, destrói o gráfico ao sair e lista os valores em `sr-only` para leitores de tela. **Não usar o ng2-charts**: a versão compatível com o Angular 17 (6.x) exige o `@angular/cdk` e o `lodash-es`. Cores em `shared/utils/cores-graficos.ts` e rótulos de eixo em `shared/utils/eixo.util.ts`.
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 355 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 424 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - **Banco exclusivo de testes:** a suíte usa `atividades_complementares_test`, no mesmo container, host, porta e usuário do banco de desenvolvimento, que nunca é tocado pelos testes. O nome vem de `TEST_DB_NAME` (variável própria, para um `DB_NAME` exportado não levar os testes ao banco de dev); `DB_HOST`, `DB_PORT`, `DB_USERNAME` e `DB_PASSWORD` valem para os dois.
   - As classes usam `@ActiveProfiles({"dev", "test"})`: o último perfil prevalece, então o datasource do `application-test.yml` sobrescreve o do dev. Manter o `test` por último.
   - Ambiente novo (volume vazio): o `docker-compose.yml` monta `docker/postgres/init` em `/docker-entrypoint-initdb.d`, e o `01-criar-banco-de-testes.sql` cria o banco. Volume já existente (o init não roda de novo): criar uma vez com `docker exec atividades-complementares-db psql -U atividades_user -d postgres -c "CREATE DATABASE atividades_complementares_test"`. O Flyway aplica as migrações no banco de testes na primeira execução.
@@ -253,7 +280,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - Testes não podem depender de dados do banco de dev: o banco de testes só tem o que as migrações e os próprios testes criam.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 192 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 248 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
