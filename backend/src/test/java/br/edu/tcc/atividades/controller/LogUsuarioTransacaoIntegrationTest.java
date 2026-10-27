@@ -2,9 +2,12 @@ package br.edu.tcc.atividades.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -117,6 +120,28 @@ class LogUsuarioTransacaoIntegrationTest {
             .andExpect(status().isInternalServerError())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(header().doesNotExist(HttpHeaders.CONTENT_DISPOSITION));
+    }
+
+    @Test
+    void cadastroDeAluno_quandoGravacaoDoLogFalha_deveRetornar500ENaoCriarOAluno() throws Exception {
+        Long cursoId = jdbcTemplate.queryForObject(
+            "insert into curso (nome, carga_horaria_complementar_exigida) values ('Curso Log', 200) returning id", Long.class);
+        String email = "novo." + aluno.getMatricula().toLowerCase() + "@teste.com";
+        try {
+            mockMvc.perform(post("/api/coordenacao/alunos")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(coordenador))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"nome": "Aluno Novo", "email": "%s", "matricula": "N%s", "cursoId": %d}
+                        """.formatted(email, aluno.getMatricula(), cursoId)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().string(not(containsString("senhaProvisoria"))));
+
+            assertThat(usuarioRepository.findByEmail(email)).isEmpty();
+        } finally {
+            jdbcTemplate.update("delete from curso where id = ?", cursoId);
+        }
     }
 
     @Test

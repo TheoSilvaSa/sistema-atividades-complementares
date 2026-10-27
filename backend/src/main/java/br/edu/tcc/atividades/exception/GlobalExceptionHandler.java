@@ -35,6 +35,13 @@ public class GlobalExceptionHandler {
         return ProblemDetailFactory.criar(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
     }
 
+    @ExceptionHandler(CampoRegraNegocioException.class)
+    public ProblemDetail handleCampoRegraNegocio(CampoRegraNegocioException ex) {
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problemDetail.setProperty("errors", Map.of(ex.getCampo(), ex.getMessage()));
+        return problemDetail;
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleMethodArgumentNotValid(MethodArgumentNotValidException ex) {
         ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.BAD_REQUEST, "Um ou mais campos são inválidos.");

@@ -8,13 +8,14 @@ import { SituacaoAluno } from '../../../core/models/enums';
 import { Page } from '../../../core/models/page';
 import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
 import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
+import { CadastroAlunoModalComponent } from './cadastro-aluno-modal.component';
 
 export const TAMANHO_PAGINA_ALUNOS = 10;
 
 @Component({
   selector: 'app-alunos',
   standalone: true,
-  imports: [DecimalPipe, FormsModule],
+  imports: [CadastroAlunoModalComponent, DecimalPipe, FormsModule],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Alunos</h1>
     <p class="mb-6 text-sm text-slate-500">Acompanhamento da carga horária complementar e emissão do extrato individual.</p>
@@ -38,7 +39,19 @@ export const TAMANHO_PAGINA_ALUNOS = 10;
         <option [ngValue]="SituacaoAluno.APTO">Aptos</option>
         <option [ngValue]="SituacaoAluno.PENDENTE">Pendentes</option>
       </select>
+      <button
+        type="button"
+        data-testid="novo-aluno"
+        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+        (click)="cadastroAberto.set(true)"
+      >
+        Novo aluno
+      </button>
     </div>
+
+    @if (cadastroAberto()) {
+      <app-cadastro-aluno-modal (fechar)="aoFecharCadastro($event)" />
+    }
 
     @if (pagina(); as p) {
       @if (p.content.length === 0) {
@@ -151,6 +164,7 @@ export class AlunosComponent implements OnInit, OnDestroy {
   protected readonly pagina = signal<Page<AlunoResumoResponse> | null>(null);
   protected readonly carregando = signal(true);
   protected readonly baixando = signal<ReadonlyMap<number, FormatoExtrato>>(new Map());
+  protected readonly cadastroAberto = signal(false);
   protected termoBusca = '';
   protected situacaoFiltro: SituacaoAluno | undefined;
   private paginaAtual = 0;
@@ -181,6 +195,13 @@ export class AlunosComponent implements OnInit, OnDestroy {
   aoMudarFiltro(): void {
     this.paginaAtual = 0;
     this.carregar();
+  }
+
+  aoFecharCadastro(cadastrou: boolean): void {
+    this.cadastroAberto.set(false);
+    if (cadastrou) {
+      this.carregar();
+    }
   }
 
   mudarPagina(pagina: number): void {

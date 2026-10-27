@@ -236,6 +236,23 @@ export interface MarcacaoNotificacoesResponse {
   atualizadas: number;
 }
 
+export interface CadastrarAlunoRequest {
+  nome: string;
+  email: string;
+  matricula: string;
+  cursoId: number;
+}
+
+export interface AlunoCadastradoResponse {
+  id: number;
+  nome: string;
+  email: string;
+  matricula: string;
+  cursoId: number;
+  cursoNome: string;
+  senhaProvisoria: string;
+}
+
 export interface AlunoResumoResponse {
   id: number;
   nome: string;
