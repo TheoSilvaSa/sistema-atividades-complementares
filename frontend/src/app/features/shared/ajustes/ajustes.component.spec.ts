@@ -176,4 +176,36 @@ describe('AjustesComponent', () => {
 
     expect(erroServidor()).toBeNull();
   });
+
+  it('fora do modo obrigatório mantém os textos de Ajustes', () => {
+    const texto: string = fixture.nativeElement.textContent;
+
+    expect(texto).toContain('Gerencie os dados de acesso da sua conta.');
+    expect(fixture.debugElement.query(By.css('[data-testid="aviso-troca-obrigatoria"]'))).toBeNull();
+  });
+
+  it('no modo obrigatório explica o motivo e pede a senha provisória', () => {
+    fixture.componentRef.setInput('obrigatorio', true);
+    fixture.detectChanges();
+    const texto: string = fixture.nativeElement.textContent;
+
+    expect(texto).toContain('Troque sua senha provisória');
+    expect(texto).toContain('Senha atual (provisória)');
+    expect(texto).not.toContain('Gerencie os dados de acesso da sua conta.');
+  });
+
+  it('avisa quando a senha foi alterada e não avisa quando falha', () => {
+    const emitidos: void[] = [];
+    fixture.componentInstance.senhaAlterada.subscribe((valor) => emitidos.push(valor));
+
+    usuarioService.alterarSenha.and.returnValue(throwError(() => http(422, { detail: 'Senha atual incorreta.' })));
+    preencher('antiga', 'novaSenha1', 'novaSenha1');
+    enviar();
+    expect(emitidos.length).toBe(0);
+
+    usuarioService.alterarSenha.and.returnValue(of(undefined));
+    preencher('antiga', 'novaSenha1', 'novaSenha1');
+    enviar();
+    expect(emitidos.length).toBe(1);
+  });
 });

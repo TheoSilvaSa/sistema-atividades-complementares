@@ -1,9 +1,12 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { EMPTY } from 'rxjs';
 
 import { API_BASE_URL } from '../config/api.config';
-import { SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
+import { SILENCIAR_TOAST_ERRO, errorInterceptor } from '../interceptors/error.interceptor';
+import { CODIGO_TROCA_SENHA_OBRIGATORIA } from '../models/problem-detail';
 import { DownloadArquivoService } from './download-arquivo.service';
 import { ExtratoService, NOME_PADRAO_EXTRATO, NOME_PADRAO_EXTRATO_CSV } from './extrato.service';
 import { NotificationService } from './notification.service';
@@ -117,5 +120,43 @@ describe('ExtratoService', () => {
     httpTesting.expectOne(`${API_BASE_URL}/aluno/extrato`).flush(new Blob(['{}']), { status: 401, statusText: 'Unauthorized' });
 
     expect(notification.erro).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExtratoService com o interceptor de erros', () => {
+  let router: jasmine.SpyObj<Router>;
+  let notification: jasmine.SpyObj<NotificationService>;
+
+  afterEach(() => {
+    localStorage.removeItem('tcc_auth_token');
+    localStorage.removeItem('tcc_troca_senha');
+  });
+
+  it('não exibe o toast próprio no 403 de troca de senha obrigatória e leva à tela de troca', async () => {
+    localStorage.setItem('tcc_auth_token', 'cabecalho.e30.assinatura');
+    router = jasmine.createSpyObj<Router>('Router', ['navigate'], { url: '/coordenacao/alunos', events: EMPTY });
+    notification = jasmine.createSpyObj<NotificationService>('NotificationService', ['erro']);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([errorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: Router, useValue: router },
+        { provide: NotificationService, useValue: notification },
+        { provide: DownloadArquivoService, useValue: jasmine.createSpyObj('DownloadArquivoService', ['salvar']) },
+      ],
+    });
+    const service = TestBed.inject(ExtratoService);
+    const httpTesting = TestBed.inject(HttpTestingController);
+    const corpo = new Blob([JSON.stringify({ status: 403, codigo: CODIGO_TROCA_SENHA_OBRIGATORIA })]);
+
+    const erro = new Promise<number>((resolve) =>
+      service.baixarExtratoDoAluno(42).subscribe({ error: (e) => resolve(e.status) }),
+    );
+    httpTesting.expectOne(`${API_BASE_URL}/coordenacao/alunos/42/extrato`).flush(corpo, { status: 403, statusText: '403' });
+
+    expect(await erro).toBe(403);
+    expect(notification.erro).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledOnceWith(['/trocar-senha']);
+    httpTesting.verify();
   });
 });

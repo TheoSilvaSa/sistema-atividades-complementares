@@ -73,6 +73,26 @@ class UsuarioSenhaIntegrationTest {
     }
 
     @Test
+    void alterarSenha_comTrocaObrigatoriaPendente_deveDesligarAFlag() throws Exception {
+        aluno.setDeveTrocarSenha(true);
+        usuarioRepository.saveAndFlush(aluno);
+
+        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isNoContent());
+
+        assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().isDeveTrocarSenha()).isFalse();
+    }
+
+    @Test
+    void alterarSenha_comSenhaAtualIncorreta_deveManterATrocaObrigatoriaPendente() throws Exception {
+        aluno.setDeveTrocarSenha(true);
+        usuarioRepository.saveAndFlush(aluno);
+
+        alterar(aluno, "errada123", "novaSenha1").andExpect(status().isUnprocessableEntity());
+
+        assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().isDeveTrocarSenha()).isTrue();
+    }
+
+    @Test
     void alterarSenha_deveRegistrarLogComAutorAlvoEIpDoXForwardedFor() throws Exception {
         alterar(aluno, SENHA_ALUNO, "novaSenha1", "203.0.113.7, 10.0.0.1").andExpect(status().isNoContent());
 

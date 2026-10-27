@@ -67,6 +67,24 @@ class UsuarioServiceTest {
     }
 
     @Test
+    void alterarSenha_comTrocaObrigatoriaPendente_deveDesligarAFlag() {
+        usuario.setDeveTrocarSenha(true);
+
+        usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2"), IP);
+
+        assertThat(usuario.isDeveTrocarSenha()).isFalse();
+    }
+
+    @Test
+    void alterarSenha_comSenhaAtualIncorreta_deveManterATrocaObrigatoriaPendente() {
+        usuario.setDeveTrocarSenha(true);
+
+        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest("errada123", "novaSenha2"), IP))
+            .isInstanceOf(RegraNegocioException.class);
+        assertThat(usuario.isDeveTrocarSenha()).isTrue();
+    }
+
+    @Test
     void alterarSenha_comNovaSenhaIgualAAtual_deveLancarRegraNegocio() {
         assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, SENHA_ATUAL), IP))
             .isInstanceOf(RegraNegocioException.class)

@@ -145,6 +145,22 @@ class LogUsuarioTransacaoIntegrationTest {
     }
 
     @Test
+    void redefinicaoDeSenha_quandoGravacaoDoLogFalha_deveRetornar500SemAlterarASenhaNemAFlag() throws Exception {
+        String hashAnterior = hashAtual(aluno);
+
+        mockMvc.perform(post("/api/coordenacao/alunos/{id}/redefinir-senha", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(coordenador)))
+            .andExpect(status().isInternalServerError())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(content().string(not(containsString("senhaProvisoria"))));
+
+        Usuario recarregado = usuarioRepository.findById(aluno.getId()).orElseThrow();
+        assertThat(recarregado.getSenhaHash()).isEqualTo(hashAnterior);
+        assertThat(recarregado.isDeveTrocarSenha()).isFalse();
+        assertThat(passwordEncoder.matches(SENHA_ALUNO, recarregado.getSenhaHash())).isTrue();
+    }
+
+    @Test
     void registrar_foraDeTransacao_deveSerRecusado() {
         assertThatThrownBy(() -> logUsuarioService.registrar(coordenador, aluno, AcaoUsuario.EXTRATO_PDF_BAIXADO, "10.0.0.1"))
             .isInstanceOf(IllegalTransactionStateException.class);

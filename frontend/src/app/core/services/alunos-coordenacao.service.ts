@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 
 import { API_BASE_URL } from '../config/api.config';
 import { SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
-import { AlunoCadastradoResponse, AlunoResumoResponse, CadastrarAlunoRequest } from '../models/dto';
+import { AlunoCadastradoResponse, AlunoResumoResponse, CadastrarAlunoRequest, SenhaRedefinidaResponse } from '../models/dto';
 import { SituacaoAluno } from '../models/enums';
 import { Page } from '../models/page';
 
@@ -27,6 +27,13 @@ export class AlunosCoordenacaoService {
   /** Os erros aparecem no próprio formulário, por isso o interceptor não mostra toast. */
   cadastrar(request: CadastrarAlunoRequest): Observable<AlunoCadastradoResponse> {
     return this.http.post<AlunoCadastradoResponse>(this.baseUrl, request, {
+      context: new HttpContext().set(SILENCIAR_TOAST_ERRO, true),
+    });
+  }
+
+  /** Os erros aparecem no próprio modal, por isso o interceptor não mostra toast. */
+  redefinirSenha(alunoId: number): Observable<SenhaRedefinidaResponse> {
+    return this.http.post<SenhaRedefinidaResponse>(`${this.baseUrl}/${alunoId}/redefinir-senha`, null, {
       context: new HttpContext().set(SILENCIAR_TOAST_ERRO, true),
     });
   }

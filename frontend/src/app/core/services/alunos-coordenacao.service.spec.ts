@@ -42,4 +42,14 @@ describe('AlunosCoordenacaoService', () => {
     expect(req.request.context.get(SILENCIAR_TOAST_ERRO)).toBeTrue();
     req.flush({});
   });
+
+  it('redefine a senha com POST na rota do aluno, sem corpo e sem toast de erro do interceptor', () => {
+    service.redefinirSenha(7).subscribe();
+
+    const req = httpMock.expectOne(`${API_BASE_URL}/coordenacao/alunos/7/redefinir-senha`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toBeNull();
+    expect(req.request.context.get(SILENCIAR_TOAST_ERRO)).toBeTrue();
+    req.flush({});
+  });
 });

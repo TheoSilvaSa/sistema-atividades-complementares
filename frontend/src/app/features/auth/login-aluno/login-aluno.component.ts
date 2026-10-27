@@ -82,9 +82,11 @@ export class LoginAlunoComponent {
     this.erro.set(null);
 
     this.authService.loginAluno({ email: this.email, senha: this.senha }).subscribe({
-      next: () => {
+      next: (resposta) => {
         this.carregando.set(false);
-        this.notification.sucesso('Login realizado com sucesso!');
+        if (!resposta.trocaSenhaObrigatoria) {
+          this.notification.sucesso('Login realizado com sucesso!');
+        }
         this.router.navigate(['/aluno/dashboard']);
       },
       error: (err: unknown) => {

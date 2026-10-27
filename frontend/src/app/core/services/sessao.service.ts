@@ -9,6 +9,7 @@ import { AuthService } from './auth.service';
 import { NotificationService } from './notification.service';
 
 export const MENSAGEM_SESSAO_EXPIRADA = 'Sua sessão expirou. Faça login novamente.';
+export const ROTA_TROCA_SENHA = '/trocar-senha';
 
 /** Limite do setTimeout (cerca de 24,8 dias); prazos maiores são reagendados ao disparar. */
 const ATRASO_MAXIMO_MS = 2_147_483_647;
@@ -57,6 +58,17 @@ export class SessaoService {
     this.router.navigate([rotaLogin]);
   }
 
+  /** 403 de senha provisória pendente: leva à tela de troca, sem toast e sem encerrar a sessão. */
+  exigirTrocaSenha(): void {
+    if (this.authService.getToken() === null) {
+      return;
+    }
+    this.authService.exigirTrocaSenha();
+    if (!this.router.url.startsWith(ROTA_TROCA_SENHA)) {
+      this.router.navigate([ROTA_TROCA_SENHA]);
+    }
+  }
+
   private verificar(): void {
     this.cancelarTimer();
     const sessao = this.authService.usuarioAtual();
@@ -81,7 +93,11 @@ export class SessaoService {
   }
 }
 
-function rotaDeLogin(role: Role | null, urlAtual: string): string {
+export function rotaDeLogin(role: Role | null, urlAtual: string): string {
   const eraCoordenacao = role !== null ? role === Role.ROLE_COORDENADOR : urlAtual.startsWith('/coordenacao');
   return eraCoordenacao ? '/coordenacao/login' : '/login';
+}
+
+export function rotaInicial(role: Role | null): string {
+  return role === Role.ROLE_COORDENADOR ? '/coordenacao/dashboard' : '/aluno/dashboard';
 }

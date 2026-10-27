@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 
 import { alunoGuard } from './core/guards/aluno.guard';
 import { coordenadorGuard } from './core/guards/coordenador.guard';
+import { trocaSenhaGuard } from './core/guards/troca-senha.guard';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'login', pathMatch: 'full' },
@@ -14,6 +15,14 @@ export const routes: Routes = [
     path: 'coordenacao/login',
     loadComponent: () =>
       import('./features/auth/login-coordenacao/login-coordenacao.component').then((m) => m.LoginCoordenacaoComponent),
+  },
+  {
+    path: 'trocar-senha',
+    canActivate: [trocaSenhaGuard],
+    loadComponent: () =>
+      import('./features/shared/troca-senha-obrigatoria/troca-senha-obrigatoria.component').then(
+        (m) => m.TrocaSenhaObrigatoriaComponent,
+      ),
   },
   {
     path: 'acesso-negado',

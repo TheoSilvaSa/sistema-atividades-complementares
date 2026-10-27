@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ProblemDetail } from '../../../core/models/problem-detail';
@@ -19,8 +19,16 @@ const MENSAGEM_ERRO_GENERICA = 'Não foi possível alterar a senha. Tente novame
   standalone: true,
   imports: [FormsModule],
   template: `
-    <h1 class="mb-1 text-xl font-semibold text-slate-800">Ajustes</h1>
-    <p class="mb-6 text-sm text-slate-500">Gerencie os dados de acesso da sua conta.</p>
+    @if (obrigatorio) {
+      <h1 class="mb-1 text-xl font-semibold text-slate-800">Troque sua senha provisória</h1>
+      <p data-testid="aviso-troca-obrigatoria" class="mb-6 max-w-md text-sm text-slate-600">
+        Você está usando uma senha provisória gerada pela coordenação. Por segurança, defina uma senha pessoal
+        antes de continuar. Em "Senha atual", informe a senha provisória que você recebeu.
+      </p>
+    } @else {
+      <h1 class="mb-1 text-xl font-semibold text-slate-800">Ajustes</h1>
+      <p class="mb-6 text-sm text-slate-500">Gerencie os dados de acesso da sua conta.</p>
+    }
 
     <section class="max-w-md rounded-2xl bg-white p-6 shadow-sm" aria-labelledby="titulo-alterar-senha">
       <h2 id="titulo-alterar-senha" class="mb-1 text-base font-semibold text-slate-800">Alterar senha</h2>
@@ -30,7 +38,9 @@ const MENSAGEM_ERRO_GENERICA = 'Não foi possível alterar a senha. Tente novame
 
       <form (ngSubmit)="salvar()" class="flex flex-col gap-4" novalidate>
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="senhaAtual">Senha atual</label>
+          <label class="mb-1 block text-sm font-medium text-slate-700" for="senhaAtual">
+            {{ obrigatorio ? 'Senha atual (provisória)' : 'Senha atual' }}
+          </label>
           <input
             id="senhaAtual"
             name="senhaAtual"
@@ -98,6 +108,10 @@ const MENSAGEM_ERRO_GENERICA = 'Não foi possível alterar a senha. Tente novame
   `,
 })
 export class AjustesComponent {
+  /** Modo da troca obrigatória da senha provisória: muda os textos e avisa quem usa o componente ao concluir. */
+  @Input() obrigatorio = false;
+  @Output() readonly senhaAlterada = new EventEmitter<void>();
+
   protected readonly tamanhoMinimo = TAMANHO_MINIMO_SENHA;
   protected senhaAtual = '';
   protected novaSenha = '';
@@ -126,6 +140,7 @@ export class AjustesComponent {
         this.enviando.set(false);
         this.limpar();
         this.notification.sucesso('Senha alterada com sucesso');
+        this.senhaAlterada.emit();
       },
       error: (erro: HttpErrorResponse) => {
         this.enviando.set(false);

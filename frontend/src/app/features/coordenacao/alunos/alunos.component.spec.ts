@@ -11,6 +11,7 @@ import { CursoService } from '../../../core/services/curso.service';
 import { ExtratoService } from '../../../core/services/extrato.service';
 import { AlunosComponent, TAMANHO_PAGINA_ALUNOS } from './alunos.component';
 import { CadastroAlunoModalComponent } from './cadastro-aluno-modal.component';
+import { RedefinirSenhaModalComponent } from './redefinir-senha-modal.component';
 
 const APTA: AlunoResumoResponse = {
   id: 1,
@@ -182,7 +183,7 @@ describe('AlunosComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.debugElement.query(By.directive(CadastroAlunoModalComponent))).not.toBeNull();
-    expect(elementos('linha-aluno')[0].querySelectorAll('button').length).toBe(2);
+    expect(elementos('linha-aluno')[0].querySelectorAll('button').length).toBe(3);
   });
 
   it('ao fechar depois de cadastrar, fecha o modal e recarrega a listagem com a página e os filtros atuais', () => {
@@ -207,6 +208,64 @@ describe('AlunosComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.debugElement.query(By.directive(CadastroAlunoModalComponent))).toBeNull();
+    expect(alunosService.listar).not.toHaveBeenCalled();
+  });
+
+  it('cada linha tem o menu "⋮" depois dos botões de extrato, que continuam iguais', () => {
+    const linhas = elementos('linha-aluno');
+
+    for (const linha of linhas) {
+      const botoes = Array.from(linha.querySelectorAll('button'));
+      expect(botoes.map((b) => b.getAttribute('data-testid'))).toEqual([
+        'baixar-extrato',
+        'baixar-extrato-csv',
+        'botao-menu-acoes',
+      ]);
+    }
+    expect(elementos('botao-menu-acoes')[0].getAttribute('aria-label')).toBe('Mais ações para Ana Apta');
+  });
+
+  it('o menu tem só a ação "Redefinir senha" e abrir o de outra linha fecha o anterior', () => {
+    const [menuAna, menuBruno] = elementos('botao-menu-acoes');
+
+    menuAna.click();
+    fixture.detectChanges();
+    expect(elementos('menu-acoes').length).toBe(1);
+    expect(fixture.debugElement.queryAll(By.css('[role="menuitem"]')).map((e) => e.nativeElement.textContent.trim())).toEqual([
+      'Redefinir senha',
+    ]);
+
+    menuBruno.click();
+    fixture.detectChanges();
+    expect(elementos('menu-acoes').length).toBe(1);
+    expect(menuAna.getAttribute('aria-expanded')).toBe('false');
+    expect(menuBruno.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('"Redefinir senha" fecha o menu e abre a confirmação para o aluno da linha', () => {
+    elementos('botao-menu-acoes')[1].click();
+    fixture.detectChanges();
+
+    elementos('acao-redefinir-senha')[0].click();
+    fixture.detectChanges();
+
+    expect(elementos('menu-acoes').length).toBe(0);
+    const modal = fixture.debugElement.query(By.directive(RedefinirSenhaModalComponent));
+    expect(modal.componentInstance.aluno).toBe(SEM_CURSO);
+    expect(elementos('confirmacao-redefinicao')[0].textContent).toContain('Bruno Sem Curso');
+  });
+
+  it('ao fechar a redefinição, fecha o modal sem recarregar a listagem', () => {
+    elementos('botao-menu-acoes')[0].click();
+    fixture.detectChanges();
+    elementos('acao-redefinir-senha')[0].click();
+    fixture.detectChanges();
+    alunosService.listar.calls.reset();
+
+    fixture.debugElement.query(By.directive(RedefinirSenhaModalComponent)).componentInstance.fechar.emit();
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.query(By.directive(RedefinirSenhaModalComponent))).toBeNull();
     expect(alunosService.listar).not.toHaveBeenCalled();
   });
 

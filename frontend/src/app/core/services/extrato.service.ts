@@ -5,6 +5,7 @@ import { Observable, catchError, map, throwError } from 'rxjs';
 import { API_BASE_URL } from '../config/api.config';
 import { SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
 import { nomeArquivoDoContentDisposition } from '../../shared/utils/arquivo.util';
+import { AuthService } from './auth.service';
 import { DownloadArquivoService } from './download-arquivo.service';
 import { NotificationService } from './notification.service';
 
@@ -19,6 +20,7 @@ export class ExtratoService {
   private readonly http = inject(HttpClient);
   private readonly downloadArquivo = inject(DownloadArquivoService);
   private readonly notification = inject(NotificationService);
+  private readonly authService = inject(AuthService);
 
   baixarMeuExtrato(): Observable<void> {
     return this.baixar(`${API_BASE_URL}/aluno/extrato`, NOME_PADRAO_EXTRATO);
@@ -44,7 +46,7 @@ export class ExtratoService {
         this.downloadArquivo.salvar(resposta.body ?? new Blob(), nome);
       }),
       catchError((erro: HttpErrorResponse) => {
-        if (erro.status !== 401) {
+        if (erro.status !== 401 && !this.authService.trocaSenhaObrigatoria()) {
           this.notification.erro('Não foi possível gerar o extrato. Tente novamente.');
         }
         return throwError(() => erro);

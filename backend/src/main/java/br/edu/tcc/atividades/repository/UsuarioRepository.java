@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.dto.response.AlunoResumoResponse;
+import br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario;
 import br.edu.tcc.atividades.repository.projection.QuantidadePorFaixa;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
@@ -33,6 +34,10 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
         + "or (:apto = false and " + CONDICAO_PENDENTE + "))";
 
     Optional<Usuario> findByEmail(String email);
+
+    @Query("select new br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario(u.deveTrocarSenha) "
+        + "from Usuario u where u.email = :email")
+    Optional<EstadoAcessoUsuario> buscarEstadoAcesso(@Param("email") String email);
 
     boolean existsByEmail(String email);
 

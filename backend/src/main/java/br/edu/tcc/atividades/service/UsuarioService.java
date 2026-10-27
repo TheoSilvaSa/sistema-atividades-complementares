@@ -41,6 +41,7 @@ public class UsuarioService {
         }
 
         usuario.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
+        usuario.setDeveTrocarSenha(false);
         logUsuarioService.registrar(usuario, usuario, AcaoUsuario.SENHA_ALTERADA, ipOrigem);
     }
 }

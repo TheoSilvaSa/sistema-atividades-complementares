@@ -84,6 +84,15 @@ class CadastroAlunoServiceTest {
     }
 
     @Test
+    void cadastrar_deveCriarAlunoObrigadoATrocarASenhaProvisoria() {
+        service.cadastrar(request(), EMAIL_COORDENADOR, IP);
+
+        ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
+        verify(usuarioRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().isDeveTrocarSenha()).isTrue();
+    }
+
+    @Test
     void cadastrar_comEmailJaCadastrado_deveRecusarNoCampoEmail() {
         when(usuarioRepository.existsByEmailIgnoreCase("maria@fatesg.edu.br")).thenReturn(true);
 

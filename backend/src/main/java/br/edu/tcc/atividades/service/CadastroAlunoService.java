@@ -54,6 +54,7 @@ public class CadastroAlunoService {
             .curso(curso)
             .role(Role.ROLE_ALUNO)
             .senhaHash(passwordEncoder.encode(senhaProvisoria))
+            .deveTrocarSenha(true)
             .build());
 
         logUsuarioService.registrar(coordenador, aluno, AcaoUsuario.ALUNO_CADASTRADO, ipOrigem);
