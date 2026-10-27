@@ -278,7 +278,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 424 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 452 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - **Banco exclusivo de testes:** a suíte usa `atividades_complementares_test`, no mesmo container, host, porta e usuário do banco de desenvolvimento, que nunca é tocado pelos testes. O nome vem de `TEST_DB_NAME` (variável própria, para um `DB_NAME` exportado não levar os testes ao banco de dev); `DB_HOST`, `DB_PORT`, `DB_USERNAME` e `DB_PASSWORD` valem para os dois.
   - As classes usam `@ActiveProfiles({"dev", "test"})`: o último perfil prevalece, então o datasource do `application-test.yml` sobrescreve o do dev. Manter o `test` por último.
   - Ambiente novo (volume vazio): o `docker-compose.yml` monta `docker/postgres/init` em `/docker-entrypoint-initdb.d`, e o `01-criar-banco-de-testes.sql` cria o banco. Volume já existente (o init não roda de novo): criar uma vez com `docker exec atividades-complementares-db psql -U atividades_user -d postgres -c "CREATE DATABASE atividades_complementares_test"`. O Flyway aplica as migrações no banco de testes na primeira execução.
@@ -286,7 +286,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - Testes não podem depender de dados do banco de dev: o banco de testes só tem o que as migrações e os próprios testes criam.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 252 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 255 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
