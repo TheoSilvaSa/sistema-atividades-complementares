@@ -20,10 +20,18 @@ interface SessaoUsuario {
 }
 
 const STORAGE_KEY = 'tcc_auth_token';
+const STORAGE_KEY_TROCA_SENHA = 'tcc_troca_senha';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly sessao = signal<SessaoUsuario | null>(this.carregarSessaoInicial());
+  private readonly trocaSenhaPendente = signal(this.carregarTrocaSenhaInicial());
+
+  /**
+   * Senha provisória ainda não trocada. Vem do login e fica guardada para o F5; o back-end continua sendo a
+   * fonte da verdade e devolve 403 com código próprio se a flag local se perder.
+   */
+  readonly trocaSenhaObrigatoria = this.trocaSenhaPendente.asReadonly();
 
   readonly usuarioAtual = computed(() => this.sessao());
   readonly role = computed(() => this.sessao()?.role ?? null);
@@ -44,7 +52,19 @@ export class AuthService {
 
   logout(): void {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY_TROCA_SENHA);
     this.sessao.set(null);
+    this.trocaSenhaPendente.set(false);
+  }
+
+  exigirTrocaSenha(): void {
+    localStorage.setItem(STORAGE_KEY_TROCA_SENHA, 'true');
+    this.trocaSenhaPendente.set(true);
+  }
+
+  concluirTrocaSenha(): void {
+    localStorage.removeItem(STORAGE_KEY_TROCA_SENHA);
+    this.trocaSenhaPendente.set(false);
   }
 
   getToken(): string | null {
@@ -71,6 +91,15 @@ export class AuthService {
     }
     localStorage.setItem(STORAGE_KEY, resposta.accessToken);
     this.sessao.set({ email: payload.sub, role: payload.role as Role, expiraEm: payload.exp * 1000 });
+    if (resposta.trocaSenhaObrigatoria) {
+      this.exigirTrocaSenha();
+    } else {
+      this.concluirTrocaSenha();
+    }
+  }
+
+  private carregarTrocaSenhaInicial(): boolean {
+    return this.sessao() !== null && localStorage.getItem(STORAGE_KEY_TROCA_SENHA) === 'true';
   }
 
   private carregarSessaoInicial(): SessaoUsuario | null {

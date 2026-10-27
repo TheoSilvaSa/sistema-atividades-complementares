@@ -91,7 +91,7 @@ const CLASSE_CAMPO_INVALIDO = `${CLASSE_CAMPO} border-red-400 focus:border-red-5
 
           <p data-testid="aviso-senha" class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
             <strong>Esta senha não será exibida novamente.</strong> Copie e repasse ao aluno antes de fechar.
-            Ele poderá trocá-la em Ajustes depois de entrar.
+            Ele terá que trocá-la no primeiro acesso.
           </p>
 
           <div class="mt-6 flex justify-end">

@@ -65,6 +65,7 @@ export interface TokenResponse {
   accessToken: string;
   tokenType: string;
   expiresInMs: number;
+  trocaSenhaObrigatoria: boolean;
 }
 
 export interface UsuarioResponse {
@@ -250,6 +251,14 @@ export interface AlunoCadastradoResponse {
   matricula: string;
   cursoId: number;
   cursoNome: string;
+  senhaProvisoria: string;
+}
+
+export interface SenhaRedefinidaResponse {
+  id: number;
+  nome: string;
+  email: string;
+  matricula: string;
   senhaProvisoria: string;
 }
 

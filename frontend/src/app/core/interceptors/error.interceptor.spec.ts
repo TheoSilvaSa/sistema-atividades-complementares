@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { EMPTY } from 'rxjs';
 
 import { Role } from '../models/enums';
+import { CODIGO_TROCA_SENHA_OBRIGATORIA } from '../models/problem-detail';
 import { AuthService } from '../services/auth.service';
 import { NotificationService } from '../services/notification.service';
 import { MENSAGEM_SESSAO_EXPIRADA } from '../services/sessao.service';
@@ -23,7 +24,7 @@ describe('errorInterceptor', () => {
   function configurar(role: Role | null, urlAtual = '/aluno/dashboard'): void {
     token = 'token-jwt';
     notification = jasmine.createSpyObj<NotificationService>('NotificationService', ['erro']);
-    authService = jasmine.createSpyObj<AuthService>('AuthService', ['logout', 'getToken', 'role']);
+    authService = jasmine.createSpyObj<AuthService>('AuthService', ['logout', 'getToken', 'role', 'exigirTrocaSenha']);
     authService.getToken.and.callFake(() => token);
     authService.logout.and.callFake(() => (token = null));
     authService.role.and.returnValue(role);
@@ -130,6 +131,80 @@ describe('errorInterceptor', () => {
 
       expect(authService.logout).not.toHaveBeenCalled();
       expect(notification.erro).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('com a troca de senha obrigatória pendente', () => {
+    const trocaObrigatoria = {
+      status: 403,
+      detail: 'Troque a senha provisória para continuar.',
+      codigo: CODIGO_TROCA_SENHA_OBRIGATORIA,
+    };
+
+    it('leva à tela de troca sem toast e sem encerrar a sessão', () => {
+      configurar(Role.ROLE_ALUNO);
+      let status: number | undefined;
+
+      http.get('/api/aluno/dashboard').subscribe({ error: (erro) => (status = erro.status) });
+      httpTesting.expectOne('/api/aluno/dashboard').flush(trocaObrigatoria, { status: 403, statusText: '403' });
+
+      expect(status).toBe(403);
+      expect(authService.exigirTrocaSenha).toHaveBeenCalledTimes(1);
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/trocar-senha']);
+      expect(authService.logout).not.toHaveBeenCalled();
+      expect(notification.erro).not.toHaveBeenCalled();
+    });
+
+    it('trata o 403 do polling silencioso do mesmo jeito', () => {
+      configurar(Role.ROLE_ALUNO);
+
+      http.get('/api/aluno/notificacoes/nao-lidas/contagem', silencioso).subscribe({ error: () => undefined });
+      httpTesting
+        .expectOne('/api/aluno/notificacoes/nao-lidas/contagem')
+        .flush(trocaObrigatoria, { status: 403, statusText: '403' });
+
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/trocar-senha']);
+      expect(notification.erro).not.toHaveBeenCalled();
+    });
+
+    it('não navega de novo quando já está na tela de troca', () => {
+      configurar(Role.ROLE_COORDENADOR, '/trocar-senha');
+
+      http.get('/api/coordenacao/dashboard').subscribe({ error: () => undefined });
+      httpTesting.expectOne('/api/coordenacao/dashboard').flush(trocaObrigatoria, { status: 403, statusText: '403' });
+
+      expect(authService.exigirTrocaSenha).toHaveBeenCalledTimes(1);
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('lê o código também no corpo Blob dos downloads', async () => {
+      configurar(Role.ROLE_COORDENADOR, '/coordenacao/alunos');
+      const corpo = new Blob([JSON.stringify(trocaObrigatoria)], { type: 'application/problem+json' });
+      const erro = new Promise<number>((resolve) =>
+        http
+          .get('/api/coordenacao/alunos/1/extrato', { ...silencioso, responseType: 'blob' })
+          .subscribe({ error: (e) => resolve(e.status) }),
+      );
+
+      httpTesting.expectOne('/api/coordenacao/alunos/1/extrato').flush(corpo, { status: 403, statusText: '403' });
+
+      expect(await erro).toBe(403);
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/trocar-senha']);
+      expect(notification.erro).not.toHaveBeenCalled();
+    });
+
+    it('mantém o toast no 403 em Blob sem o código', async () => {
+      configurar(Role.ROLE_ALUNO);
+      const corpo = new Blob([JSON.stringify({ status: 403, detail: 'Acesso negado para este recurso.' })]);
+      const erro = new Promise<void>((resolve) =>
+        http.get('/api/teste', { responseType: 'blob' }).subscribe({ error: () => resolve() }),
+      );
+
+      httpTesting.expectOne('/api/teste').flush(corpo, { status: 403, statusText: '403' });
+      await erro;
+
+      expect(authService.exigirTrocaSenha).not.toHaveBeenCalled();
+      expect(notification.erro).toHaveBeenCalledOnceWith('Acesso negado para este recurso.');
     });
   });
 

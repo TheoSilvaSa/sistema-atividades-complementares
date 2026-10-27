@@ -150,6 +150,38 @@ describe('SessaoService', () => {
     expect(router.navigate).toHaveBeenCalledTimes(1);
   }));
 
+  describe('exigirTrocaSenha', () => {
+    afterEach(() => localStorage.removeItem('tcc_troca_senha'));
+
+    it('liga a flag e leva à tela de troca, sem toast e sem encerrar a sessão', () => {
+      iniciar(tokenQueExpiraEm(60_000));
+
+      sessaoService.exigirTrocaSenha();
+
+      expect(authService.trocaSenhaObrigatoria()).toBeTrue();
+      expect(authService.getToken()).not.toBeNull();
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/trocar-senha']);
+      expect(notification.erro).not.toHaveBeenCalled();
+    });
+
+    it('não navega de novo quando já está na tela de troca', () => {
+      iniciar(tokenQueExpiraEm(60_000), '/trocar-senha');
+
+      sessaoService.exigirTrocaSenha();
+
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('não faz nada depois do logout', () => {
+      iniciar(null);
+
+      sessaoService.exigirTrocaSenha();
+
+      expect(authService.trocaSenhaObrigatoria()).toBeFalse();
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+  });
+
   it('agenda de novo o encerramento quando o usuário faz login depois da expiração', fakeAsync(() => {
     iniciar(tokenQueExpiraEm(60_000));
     navegar('/aluno/dashboard');

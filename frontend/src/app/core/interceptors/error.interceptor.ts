@@ -1,8 +1,8 @@
 import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, throwError } from 'rxjs';
+import { Observable, catchError, from, switchMap, throwError } from 'rxjs';
 
-import { ProblemDetail } from '../models/problem-detail';
+import { CODIGO_TROCA_SENHA_OBRIGATORIA, ProblemDetail } from '../models/problem-detail';
 import { NotificationService } from '../services/notification.service';
 import { SessaoService } from '../services/sessao.service';
 
@@ -13,27 +13,43 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const notification = inject(NotificationService);
   const sessaoService = inject(SessaoService);
 
+  const tratar = (error: HttpErrorResponse, problem: ProblemDetail | undefined): Observable<never> => {
+    const mensagemBase = problem?.detail ?? 'Ocorreu um erro inesperado. Tente novamente.';
+
+    if (error.status === 403 && problem?.codigo === CODIGO_TROCA_SENHA_OBRIGATORIA) {
+      sessaoService.exigirTrocaSenha();
+    } else if (error.status === 401) {
+      sessaoService.expirar();
+    } else if (!req.context.get(SILENCIAR_TOAST_ERRO)) {
+      if (problem?.errors && Object.keys(problem.errors).length > 0) {
+        const detalhes = Object.values(problem.errors).join(' ');
+        notification.erro(`${mensagemBase} ${detalhes}`.trim());
+      } else {
+        notification.erro(mensagemBase);
+      }
+    }
+
+    return throwError(() => error);
+  };
+
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
       if (req.url.includes('/auth/login')) {
         return throwError(() => error);
       }
-
-      const problem = error.error as ProblemDetail | undefined;
-      const mensagemBase = problem?.detail ?? 'Ocorreu um erro inesperado. Tente novamente.';
-
-      if (error.status === 401) {
-        sessaoService.expirar();
-      } else if (!req.context.get(SILENCIAR_TOAST_ERRO)) {
-        if (problem?.errors && Object.keys(problem.errors).length > 0) {
-          const detalhes = Object.values(problem.errors).join(' ');
-          notification.erro(`${mensagemBase} ${detalhes}`.trim());
-        } else {
-          notification.erro(mensagemBase);
-        }
+      if (error.status === 403 && error.error instanceof Blob) {
+        return from(lerProblemDetail(error.error)).pipe(switchMap((problem) => tratar(error, problem)));
       }
-
-      return throwError(() => error);
+      return tratar(error, error.error as ProblemDetail | undefined);
     }),
   );
 };
+
+/** Downloads (responseType blob) recebem o ProblemDetail como Blob; sem ler o corpo, o 403 de troca de senha passaria despercebido. */
+async function lerProblemDetail(corpo: Blob): Promise<ProblemDetail | undefined> {
+  try {
+    return JSON.parse(await corpo.text()) as ProblemDetail;
+  } catch {
+    return undefined;
+  }
+}
