@@ -3,6 +3,7 @@ package br.edu.tcc.atividades.domain.entity;
 import java.time.Instant;
 
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 
 import br.edu.tcc.atividades.domain.enums.Role;
 import jakarta.persistence.Column;
@@ -25,6 +26,7 @@ import lombok.Setter;
 
 @Entity
 @Table(name = "usuario")
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor
@@ -60,6 +62,10 @@ public class Usuario {
 
     @Column(name = "deve_trocar_senha", nullable = false)
     private boolean deveTrocarSenha;
+
+    /** Tokens emitidos antes deste instante (truncado para segundos) são recusados pelo JwtAuthenticationFilter. */
+    @Column(name = "sessoes_invalidadas_em")
+    private Instant sessoesInvalidadasEm;
 
     @CreationTimestamp
     @Column(name = "criado_em", nullable = false, updatable = false)
