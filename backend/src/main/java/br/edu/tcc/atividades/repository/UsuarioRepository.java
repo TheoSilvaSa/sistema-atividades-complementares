@@ -35,7 +35,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     Optional<Usuario> findByEmail(String email);
 
-    @Query("select new br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario(u.deveTrocarSenha) "
+    @Query("select new br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario(u.deveTrocarSenha, u.sessoesInvalidadasEm) "
         + "from Usuario u where u.email = :email")
     Optional<EstadoAcessoUsuario> buscarEstadoAcesso(@Param("email") String email);
 

@@ -8,6 +8,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,7 +20,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.Role;
+import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -47,9 +51,29 @@ class ErrorDispatchIntegrationTest {
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
 
+    @Autowired
+    private UsuarioRepository usuarioRepository;
+
+    private Usuario aluno;
+
+    @BeforeEach
+    void setUp() {
+        aluno = usuarioRepository.save(Usuario.builder()
+            .nome("Aluno Error Dispatch")
+            .email("aluno.error.dispatch@teste.com")
+            .senhaHash("hash-irrelevante")
+            .role(Role.ROLE_ALUNO)
+            .build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        usuarioRepository.delete(aluno);
+    }
+
     @Test
     void erroDespachadoParaError_deveManterOStatusRealEmVezDe401() throws Exception {
-        String token = jwtTokenProvider.gerarToken("sem.cadastro.error@teste.com", Role.ROLE_ALUNO);
+        String token = jwtTokenProvider.gerarToken(aluno.getEmail(), aluno.getRole());
 
         HttpResponse<String> resposta = HttpClient.newHttpClient().send(
             HttpRequest.newBuilder(URI.create("http://localhost:" + porta + "/api/aluno/teste-error-dispatch"))

@@ -50,6 +50,11 @@ public class JwtTokenProvider {
         return parseClaims(token).get("role", String.class);
     }
 
+    public Instant getEmitidoEm(String token) {
+        Date emitidoEm = parseClaims(token).getIssuedAt();
+        return emitidoEm != null ? emitidoEm.toInstant() : null;
+    }
+
     public boolean validarToken(String token) {
         try {
             parseClaims(token);

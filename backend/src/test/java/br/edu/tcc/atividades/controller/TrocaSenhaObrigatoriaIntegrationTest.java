@@ -263,11 +263,13 @@ class TrocaSenhaObrigatoriaIntegrationTest {
     }
 
     @Test
-    void tokenDeEmailSemCadastro_deveManterOComportamentoAnterior() throws Exception {
+    void tokenDeEmailSemCadastro_deveRetornar401GenericoSemCodigo() throws Exception {
         String token = jwtTokenProvider.gerarToken("sem.cadastro@teste.com", Role.ROLE_COORDENADOR);
 
         mockMvc.perform(get("/api/coordenacao/categorias").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-            .andExpect(status().isOk());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.detail").value("Autenticação necessária. Faça login novamente."))
+            .andExpect(jsonPath("$.codigo").doesNotExist());
     }
 
     private ResultActions login(String email) throws Exception {

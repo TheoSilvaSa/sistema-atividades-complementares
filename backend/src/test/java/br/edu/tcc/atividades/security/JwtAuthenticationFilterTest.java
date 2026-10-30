@@ -1,16 +1,19 @@
 package br.edu.tcc.atividades.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -44,47 +47,94 @@ class JwtAuthenticationFilterTest {
 
     @Test
     void comFlagDesligada_deveAutenticarComARoleDoToken() throws Exception {
-        when(usuarioRepository.buscarEstadoAcesso(EMAIL)).thenReturn(Optional.of(new EstadoAcessoUsuario(false)));
+        estado(false, null);
 
         assertThat(autoridadesApos(tokenAluno())).containsExactly(Role.ROLE_ALUNO.name());
     }
 
     @Test
     void comFlagLigada_deveAutenticarSoComAAutoridadeDeTrocaDeSenha() throws Exception {
-        when(usuarioRepository.buscarEstadoAcesso(EMAIL)).thenReturn(Optional.of(new EstadoAcessoUsuario(true)));
+        estado(true, null);
 
         assertThat(autoridadesApos(tokenAluno())).containsExactly(TrocaSenhaObrigatoria.AUTORIDADE);
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo(EMAIL);
     }
 
     @Test
-    void semUsuarioNoBanco_deveManterOComportamentoAnterior() throws Exception {
+    void semUsuarioNoBanco_naoDeveAutenticarNemGravarMotivo() throws Exception {
         when(usuarioRepository.buscarEstadoAcesso(EMAIL)).thenReturn(Optional.empty());
 
-        assertThat(autoridadesApos(tokenAluno())).containsExactly(Role.ROLE_ALUNO.name());
+        MockHttpServletRequest requisicao = filtrar(tokenAluno());
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(requisicao.getAttribute(MotivoRecusaSessao.ATRIBUTO)).isNull();
     }
 
     @Test
     void comTokenInvalido_naoDeveAutenticarNemConsultarOBanco() throws Exception {
-        MockHttpServletRequest requisicao = new MockHttpServletRequest();
-        requisicao.addHeader("Authorization", "Bearer token.invalido");
-
-        filtro.doFilter(requisicao, new MockHttpServletResponse(), new MockFilterChain());
+        filtrar("token.invalido");
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verifyNoInteractions(usuarioRepository);
+    }
+
+    @Test
+    void tokenEmitidoNoMesmoSegundoDaInvalidacao_deveSerAceito() throws Exception {
+        String token = tokenAluno();
+        estado(false, jwtTokenProvider.getEmitidoEm(token).plusMillis(999));
+
+        assertThat(autoridadesApos(token)).containsExactly(Role.ROLE_ALUNO.name());
+    }
+
+    @Test
+    void tokenEmitidoNoSegundoAnteriorAInvalidacao_deveSerRecusadoComSessaoExpirada() throws Exception {
+        String token = tokenAluno();
+        estado(false, jwtTokenProvider.getEmitidoEm(token).plusMillis(1000));
+
+        MockHttpServletRequest requisicao = filtrar(token);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(requisicao.getAttribute(MotivoRecusaSessao.ATRIBUTO)).isEqualTo(MotivoRecusaSessao.SESSAO_EXPIRADA);
+    }
+
+    @Test
+    void sessaoInvalidada_devePrevalecerSobreATrocaPendente() throws Exception {
+        String token = tokenAluno();
+        estado(true, jwtTokenProvider.getEmitidoEm(token).plusSeconds(5));
+
+        MockHttpServletRequest requisicao = filtrar(token);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(requisicao.getAttribute(MotivoRecusaSessao.ATRIBUTO)).isEqualTo(MotivoRecusaSessao.SESSAO_EXPIRADA);
+    }
+
+    @Test
+    void falhaNaConsultaDeEstado_devePropagarSemAutenticar() {
+        when(usuarioRepository.buscarEstadoAcesso(EMAIL))
+            .thenThrow(new DataAccessResourceFailureException("banco fora do ar"));
+
+        assertThatThrownBy(() -> filtrar(tokenAluno())).isInstanceOf(DataAccessResourceFailureException.class);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    private void estado(boolean deveTrocarSenha, Instant sessoesInvalidadasEm) {
+        when(usuarioRepository.buscarEstadoAcesso(EMAIL))
+            .thenReturn(Optional.of(new EstadoAcessoUsuario(deveTrocarSenha, sessoesInvalidadasEm)));
     }
 
     private String tokenAluno() {
         return jwtTokenProvider.gerarToken(EMAIL, Role.ROLE_ALUNO);
     }
 
-    private List<String> autoridadesApos(String token) throws Exception {
+    private MockHttpServletRequest filtrar(String token) throws Exception {
         MockHttpServletRequest requisicao = new MockHttpServletRequest();
         requisicao.addHeader("Authorization", "Bearer " + token);
-
         filtro.doFilter(requisicao, new MockHttpServletResponse(), new MockFilterChain());
+        return requisicao;
+    }
 
+    private List<String> autoridadesApos(String token) throws Exception {
+        filtrar(token);
         Authentication autenticacao = SecurityContextHolder.getContext().getAuthentication();
         return autenticacao.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
     }

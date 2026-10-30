@@ -38,23 +38,33 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (token != null && jwtTokenProvider.validarToken(token)) {
             String email = jwtTokenProvider.getEmail(token);
-
-            var authentication = new UsernamePasswordAuthenticationToken(
-                email, null, List.of(new SimpleGrantedAuthority(autoridade(email, token))));
-            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-            SecurityContextHolder.getContext().setAuthentication(authentication);
+            usuarioRepository.buscarEstadoAcesso(email)
+                .ifPresent(estado -> autenticar(request, token, email, estado));
         }
 
         filterChain.doFilter(request, response);
     }
 
+    /**
+     * Sem cadastro, o token não autentica. Uma falha na consulta não é capturada: segue para o dispatch de /error
+     * (500), para o banco fora do ar não virar 401 e encerrar a sessão de todos no front.
+     */
+    private void autenticar(HttpServletRequest request, String token, String email, EstadoAcessoUsuario estado) {
+        if (estado.sessaoInvalidada(jwtTokenProvider.getEmitidoEm(token))) {
+            request.setAttribute(MotivoRecusaSessao.ATRIBUTO, MotivoRecusaSessao.SESSAO_EXPIRADA);
+            return;
+        }
+
+        var authentication = new UsernamePasswordAuthenticationToken(
+            email, null, List.of(new SimpleGrantedAuthority(autoridade(token, estado))));
+        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
+
     /** Com a senha provisória pendente, o usuário fica sem a role e só alcança a troca de senha. */
-    private String autoridade(String email, String token) {
-        boolean deveTrocarSenha = usuarioRepository.buscarEstadoAcesso(email)
-            .map(EstadoAcessoUsuario::deveTrocarSenha)
-            .orElse(false);
-        return deveTrocarSenha ? TrocaSenhaObrigatoria.AUTORIDADE : jwtTokenProvider.getRole(token);
+    private String autoridade(String token, EstadoAcessoUsuario estado) {
+        return estado.deveTrocarSenha() ? TrocaSenhaObrigatoria.AUTORIDADE : jwtTokenProvider.getRole(token);
     }
 
     private String extrairToken(HttpServletRequest request) {
