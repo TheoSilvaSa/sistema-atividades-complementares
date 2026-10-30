@@ -146,11 +146,11 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
 
           <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
             <input
-              class="rounded-lg border border-slate-300 px-3 py-2 text-sm md:col-span-2"
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 md:col-span-2"
               placeholder="Nome da categoria"
               [(ngModel)]="formulario.nome"
             />
-            <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.eixoAcademico">
+            <select class="self-start rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" [(ngModel)]="formulario.eixoAcademico">
               <option [ngValue]="null" disabled>Eixo acadêmico</option>
               @for (eixo of eixos; track eixo) {
                 <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
@@ -158,7 +158,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
             </select>
             <div class="flex flex-col gap-1">
               <input
-                class="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:bg-slate-50"
+                class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-50"
                 type="number"
                 min="1"
                 appApenasInteiros
@@ -178,7 +178,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               </label>
             </div>
 
-            <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm" [(ngModel)]="formulario.modoCalculo">
+            <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" [(ngModel)]="formulario.modoCalculo">
               @for (modo of modos; track modo) {
                 <option [ngValue]="modo">{{ modoLabel(modo) }}</option>
               }
@@ -186,7 +186,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
 
             @if (formulario.modoCalculo === modoPercentual) {
               <input
-                class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 type="number"
                 min="0"
                 max="100"
@@ -195,7 +195,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               />
             } @else {
               <input
-                class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 type="number"
                 min="0"
                 appApenasInteiros
@@ -205,7 +205,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
             }
 
             <input
-              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               type="number"
               min="0"
               appApenasInteiros
@@ -213,7 +213,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               [(ngModel)]="formulario.horasMinimasComprovante"
             />
             <input
-              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               type="number"
               min="0"
               appApenasInteiros

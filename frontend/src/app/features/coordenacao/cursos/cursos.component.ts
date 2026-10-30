@@ -79,13 +79,13 @@ const FORMULARIO_VAZIO: FormularioCurso = { id: null, nome: '', cargaHorariaComp
 
           <div class="grid grid-cols-1 gap-3">
             <input
-              class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               placeholder="Nome do curso"
               [(ngModel)]="formulario.nome"
             />
             <div>
               <input
-                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 type="number"
                 min="1"
                 appApenasInteiros
