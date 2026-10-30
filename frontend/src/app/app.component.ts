@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 
+import { BloqueioRolagemCampoNumericoService } from './core/services/bloqueio-rolagem-campo-numerico.service';
 import { SessaoService } from './core/services/sessao.service';
 import { ToastComponent } from './shared/components/toast/toast.component';
 
@@ -16,5 +17,6 @@ import { ToastComponent } from './shared/components/toast/toast.component';
 export class AppComponent {
   constructor() {
     inject(SessaoService);
+    inject(BloqueioRolagemCampoNumericoService);
   }
 }
