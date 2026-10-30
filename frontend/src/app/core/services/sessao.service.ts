@@ -5,11 +5,18 @@ import { NavigationEnd, Router } from '@angular/router';
 import { filter, fromEvent } from 'rxjs';
 
 import { Role } from '../models/enums';
+import { CODIGO_SESSAO_EXPIRADA } from '../models/problem-detail';
 import { AuthService } from './auth.service';
 import { NotificationService } from './notification.service';
 
 export const MENSAGEM_SESSAO_EXPIRADA = 'Sua sessão expirou. Faça login novamente.';
+export const MENSAGEM_SESSAO_INVALIDADA = 'Sua sessão foi encerrada porque a senha foi alterada. Faça login novamente.';
 export const ROTA_TROCA_SENHA = '/trocar-senha';
+
+/** 401 com código próprio: a mensagem aparece na tela de login, no lugar do toast genérico. */
+const AVISOS_POR_CODIGO: Readonly<Record<string, string>> = {
+  [CODIGO_SESSAO_EXPIRADA]: MENSAGEM_SESSAO_INVALIDADA,
+};
 
 /** Limite do setTimeout (cerca de 24,8 dias); prazos maiores são reagendados ao disparar. */
 const ATRASO_MAXIMO_MS = 2_147_483_647;
@@ -28,6 +35,7 @@ export class SessaoService {
   private readonly documento = inject(DOCUMENT);
 
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private avisoLogin: string | null = null;
 
   constructor() {
     this.router.events
@@ -47,15 +55,28 @@ export class SessaoService {
     inject(DestroyRef).onDestroy(() => this.cancelarTimer());
   }
 
-  expirar(): void {
+  /** Com o código de um 401 conhecido, o aviso fica para a tela de login; sem ele, vale o toast de sessão expirada. */
+  expirar(codigo?: string): void {
     this.cancelarTimer();
     if (this.authService.getToken() === null) {
       return;
     }
     const rotaLogin = rotaDeLogin(this.authService.role(), this.router.url);
+    const aviso = codigo !== undefined ? AVISOS_POR_CODIGO[codigo] : undefined;
     this.authService.logout();
-    this.notification.erro(MENSAGEM_SESSAO_EXPIRADA);
+    if (aviso !== undefined) {
+      this.avisoLogin = aviso;
+    } else {
+      this.notification.erro(MENSAGEM_SESSAO_EXPIRADA);
+    }
     this.router.navigate([rotaLogin]);
+  }
+
+  /** Lido uma única vez pela tela de login: depois de exibido, o aviso não volta. */
+  consumirAvisoLogin(): string | null {
+    const aviso = this.avisoLogin;
+    this.avisoLogin = null;
+    return aviso;
   }
 
   /** 403 de senha provisória pendente: leva à tela de troca, sem toast e sem encerrar a sessão. */

@@ -6,23 +6,28 @@ import { of } from 'rxjs';
 import { TokenResponse } from '../../../core/models/dto';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { MENSAGEM_SESSAO_INVALIDADA, SessaoService } from '../../../core/services/sessao.service';
 import { LoginCoordenacaoComponent } from './login-coordenacao.component';
 
 describe('LoginCoordenacaoComponent', () => {
   let fixture: ComponentFixture<LoginCoordenacaoComponent>;
   let authService: jasmine.SpyObj<AuthService>;
   let notification: jasmine.SpyObj<NotificationService>;
+  let sessaoService: jasmine.SpyObj<SessaoService>;
   let router: Router;
 
   beforeEach(async () => {
     authService = jasmine.createSpyObj<AuthService>('AuthService', ['loginCoordenador']);
     notification = jasmine.createSpyObj<NotificationService>('NotificationService', ['sucesso', 'erro']);
+    sessaoService = jasmine.createSpyObj<SessaoService>('SessaoService', ['consumirAvisoLogin']);
+    sessaoService.consumirAvisoLogin.and.returnValue(null);
     TestBed.configureTestingModule({
       imports: [LoginCoordenacaoComponent],
       providers: [
         provideRouter([]),
         { provide: AuthService, useValue: authService },
         { provide: NotificationService, useValue: notification },
+        { provide: SessaoService, useValue: sessaoService },
       ],
     });
     router = TestBed.inject(Router);
@@ -59,5 +64,20 @@ describe('LoginCoordenacaoComponent', () => {
 
     expect(notification.sucesso).not.toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledOnceWith(['/coordenacao/dashboard']);
+  });
+
+  it('mostra o aviso da sessão encerrada pela troca de senha, sem toast, e o tira ao tentar entrar', async () => {
+    sessaoService.consumirAvisoLogin.and.returnValue(MENSAGEM_SESSAO_INVALIDADA);
+    fixture = TestBed.createComponent(LoginCoordenacaoComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const aviso = fixture.debugElement.query(By.css('[data-testid="aviso-sessao"]'));
+    expect(aviso.nativeElement.textContent).toContain(MENSAGEM_SESSAO_INVALIDADA);
+    expect(notification.erro).not.toHaveBeenCalled();
+
+    entrar(false);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('[data-testid="aviso-sessao"]'))).toBeNull();
   });
 });

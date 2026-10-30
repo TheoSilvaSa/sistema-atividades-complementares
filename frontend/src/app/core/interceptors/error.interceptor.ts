@@ -19,7 +19,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
     if (error.status === 403 && problem?.codigo === CODIGO_TROCA_SENHA_OBRIGATORIA) {
       sessaoService.exigirTrocaSenha();
     } else if (error.status === 401) {
-      sessaoService.expirar();
+      sessaoService.expirar(problem?.codigo);
     } else if (!req.context.get(SILENCIAR_TOAST_ERRO)) {
       if (problem?.errors && Object.keys(problem.errors).length > 0) {
         const detalhes = Object.values(problem.errors).join(' ');
@@ -37,7 +37,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
       if (req.url.includes('/auth/login')) {
         return throwError(() => error);
       }
-      if (error.status === 403 && error.error instanceof Blob) {
+      if ((error.status === 401 || error.status === 403) && error.error instanceof Blob) {
         return from(lerProblemDetail(error.error)).pipe(switchMap((problem) => tratar(error, problem)));
       }
       return tratar(error, error.error as ProblemDetail | undefined);
@@ -45,7 +45,10 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   );
 };
 
-/** Downloads (responseType blob) recebem o ProblemDetail como Blob; sem ler o corpo, o 403 de troca de senha passaria despercebido. */
+/**
+ * Downloads (responseType blob) recebem o ProblemDetail como Blob; sem ler o corpo, o código do 403 de troca de senha
+ * e o do 401 de sessão invalidada passariam despercebidos.
+ */
 async function lerProblemDetail(corpo: Blob): Promise<ProblemDetail | undefined> {
   try {
     return JSON.parse(await corpo.text()) as ProblemDetail;

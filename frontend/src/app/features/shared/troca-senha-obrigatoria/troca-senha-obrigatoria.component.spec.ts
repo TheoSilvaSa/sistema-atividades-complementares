@@ -5,6 +5,7 @@ import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
 import { API_BASE_URL } from '../../../core/config/api.config';
+import { TokenResponse } from '../../../core/models/dto';
 import { Role } from '../../../core/models/enums';
 import { AuthService } from '../../../core/services/auth.service';
 import { TrocaSenhaObrigatoriaComponent } from './troca-senha-obrigatoria.component';
@@ -16,6 +17,15 @@ function token(role: Role): string {
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
   return `cabecalho.${payload}.assinatura`;
+}
+
+/** Mesmo conteúdo, outra assinatura: o token que o back-end devolve depois da troca. */
+function tokenNovo(role: Role): string {
+  return `${token(role)}-nova`;
+}
+
+function respostaDaTroca(role: Role): TokenResponse {
+  return { accessToken: tokenNovo(role), tokenType: 'Bearer', expiresInMs: 3_600_000, trocaSenhaObrigatoria: false };
 }
 
 describe('TrocaSenhaObrigatoriaComponent', () => {
@@ -78,12 +88,12 @@ describe('TrocaSenhaObrigatoriaComponent', () => {
     preencherEEnviar();
     const requisicao = httpTesting.expectOne(`${API_BASE_URL}/usuarios/me/senha`);
     expect(requisicao.request.method).toBe('PUT');
-    requisicao.flush(null, { status: 204, statusText: 'No Content' });
+    requisicao.flush(respostaDaTroca(Role.ROLE_ALUNO));
     await fixture.whenStable();
 
     expect(authService.trocaSenhaObrigatoria()).toBeFalse();
     expect(localStorage.getItem('tcc_troca_senha')).toBeNull();
-    expect(authService.getToken()).not.toBeNull();
+    expect(authService.getToken()).toBe(tokenNovo(Role.ROLE_ALUNO));
     expect(router.navigate).toHaveBeenCalledOnceWith(['/aluno/dashboard']);
   });
 
@@ -91,7 +101,7 @@ describe('TrocaSenhaObrigatoriaComponent', () => {
     await iniciar(Role.ROLE_COORDENADOR);
 
     preencherEEnviar();
-    httpTesting.expectOne(`${API_BASE_URL}/usuarios/me/senha`).flush(null, { status: 204, statusText: 'No Content' });
+    httpTesting.expectOne(`${API_BASE_URL}/usuarios/me/senha`).flush(respostaDaTroca(Role.ROLE_COORDENADOR));
     await fixture.whenStable();
 
     expect(router.navigate).toHaveBeenCalledOnceWith(['/coordenacao/dashboard']);

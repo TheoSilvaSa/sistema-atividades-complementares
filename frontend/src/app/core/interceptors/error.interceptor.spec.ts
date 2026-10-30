@@ -5,10 +5,10 @@ import { Router } from '@angular/router';
 import { EMPTY } from 'rxjs';
 
 import { Role } from '../models/enums';
-import { CODIGO_TROCA_SENHA_OBRIGATORIA } from '../models/problem-detail';
+import { CODIGO_SESSAO_EXPIRADA, CODIGO_TROCA_SENHA_OBRIGATORIA } from '../models/problem-detail';
 import { AuthService } from '../services/auth.service';
 import { NotificationService } from '../services/notification.service';
-import { MENSAGEM_SESSAO_EXPIRADA } from '../services/sessao.service';
+import { MENSAGEM_SESSAO_EXPIRADA, MENSAGEM_SESSAO_INVALIDADA, SessaoService } from '../services/sessao.service';
 import { SILENCIAR_TOAST_ERRO, errorInterceptor } from './error.interceptor';
 
 describe('errorInterceptor', () => {
@@ -205,6 +205,68 @@ describe('errorInterceptor', () => {
 
       expect(authService.exigirTrocaSenha).not.toHaveBeenCalled();
       expect(notification.erro).toHaveBeenCalledOnceWith('Acesso negado para este recurso.');
+    });
+  });
+
+  describe('com a sessão invalidada por troca de senha', () => {
+    const sessaoExpirada = {
+      status: 401,
+      detail: 'Sua sessão foi encerrada porque a senha foi alterada. Faça login novamente.',
+      codigo: CODIGO_SESSAO_EXPIRADA,
+    };
+
+    it('encerra a sessão sem toast e deixa o aviso para a tela de login', () => {
+      configurar(Role.ROLE_ALUNO);
+
+      http.get('/api/aluno/dashboard').subscribe({ error: () => undefined });
+      responder('/api/aluno/dashboard', 401, sessaoExpirada);
+
+      expect(authService.logout).toHaveBeenCalledTimes(1);
+      expect(notification.erro).not.toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/login']);
+      expect(TestBed.inject(SessaoService).consumirAvisoLogin()).toBe(MENSAGEM_SESSAO_INVALIDADA);
+    });
+
+    it('trata o 401 do polling silencioso do mesmo jeito, uma única vez', () => {
+      configurar(Role.ROLE_ALUNO);
+
+      http.get('/api/aluno/notificacoes/nao-lidas/contagem', silencioso).subscribe({ error: () => undefined });
+      http.get('/api/aluno/certificados').subscribe({ error: () => undefined });
+      responder('/api/aluno/notificacoes/nao-lidas/contagem', 401, sessaoExpirada);
+      responder('/api/aluno/certificados', 401, sessaoExpirada);
+
+      expect(authService.logout).toHaveBeenCalledTimes(1);
+      expect(notification.erro).not.toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('lê o código também no corpo Blob dos downloads', async () => {
+      configurar(Role.ROLE_COORDENADOR, '/coordenacao/alunos');
+      const corpo = new Blob([JSON.stringify(sessaoExpirada)], { type: 'application/problem+json' });
+      const erro = new Promise<number>((resolve) =>
+        http
+          .get('/api/coordenacao/alunos/1/extrato', { ...silencioso, responseType: 'blob' })
+          .subscribe({ error: (e) => resolve(e.status) }),
+      );
+
+      httpTesting.expectOne('/api/coordenacao/alunos/1/extrato').flush(corpo, { status: 401, statusText: '401' });
+
+      expect(await erro).toBe(401);
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/coordenacao/login']);
+      expect(notification.erro).not.toHaveBeenCalled();
+      expect(TestBed.inject(SessaoService).consumirAvisoLogin()).toBe(MENSAGEM_SESSAO_INVALIDADA);
+    });
+
+    it('mantém o toast de sessão expirada no 401 em Blob sem código', async () => {
+      configurar(Role.ROLE_ALUNO);
+      const erro = new Promise<void>((resolve) =>
+        http.get('/api/aluno/extrato', { responseType: 'blob' }).subscribe({ error: () => resolve() }),
+      );
+
+      httpTesting.expectOne('/api/aluno/extrato').flush(new Blob(['']), { status: 401, statusText: '401' });
+      await erro;
+
+      expect(notification.erro).toHaveBeenCalledOnceWith(MENSAGEM_SESSAO_EXPIRADA);
     });
   });
 

@@ -79,6 +79,21 @@ describe('AuthService (troca de senha obrigatória)', () => {
     expect(service.getToken()).not.toBeNull();
   });
 
+  it('atualizarSessao substitui o token em uso e desliga a troca pendente', () => {
+    localStorage.setItem(STORAGE_KEY, token(Role.ROLE_COORDENADOR));
+    localStorage.setItem(STORAGE_KEY_TROCA_SENHA, 'true');
+    const service = criar();
+    const tokenNovo = `${token(Role.ROLE_COORDENADOR)}-nova`;
+
+    service.atualizarSessao({ accessToken: tokenNovo, tokenType: 'Bearer', expiresInMs: 3_600_000, trocaSenhaObrigatoria: false });
+
+    expect(service.getToken()).toBe(tokenNovo);
+    expect(service.role()).toBe(Role.ROLE_COORDENADOR);
+    expect(service.autenticado()).toBeTrue();
+    expect(service.trocaSenhaObrigatoria()).toBeFalse();
+    expect(localStorage.getItem(STORAGE_KEY_TROCA_SENHA)).toBeNull();
+  });
+
   it('logout limpa token e flag', () => {
     localStorage.setItem(STORAGE_KEY, token());
     const service = criar();
