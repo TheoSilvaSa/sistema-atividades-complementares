@@ -5,10 +5,15 @@ import { Router } from '@angular/router';
 import { EMPTY } from 'rxjs';
 
 import { Role } from '../models/enums';
-import { CODIGO_SESSAO_EXPIRADA, CODIGO_TROCA_SENHA_OBRIGATORIA } from '../models/problem-detail';
+import { CODIGO_CONTA_INATIVA, CODIGO_SESSAO_EXPIRADA, CODIGO_TROCA_SENHA_OBRIGATORIA } from '../models/problem-detail';
 import { AuthService } from '../services/auth.service';
 import { NotificationService } from '../services/notification.service';
-import { MENSAGEM_SESSAO_EXPIRADA, MENSAGEM_SESSAO_INVALIDADA, SessaoService } from '../services/sessao.service';
+import {
+  MENSAGEM_CONTA_INATIVA,
+  MENSAGEM_SESSAO_EXPIRADA,
+  MENSAGEM_SESSAO_INVALIDADA,
+  SessaoService,
+} from '../services/sessao.service';
 import { SILENCIAR_TOAST_ERRO, errorInterceptor } from './error.interceptor';
 
 describe('errorInterceptor', () => {
@@ -214,6 +219,11 @@ describe('errorInterceptor', () => {
       detail: 'Sua sessão foi encerrada porque a senha foi alterada. Faça login novamente.',
       codigo: CODIGO_SESSAO_EXPIRADA,
     };
+    const contaInativa = {
+      status: 401,
+      detail: 'Sua conta foi desativada. Procure a coordenação.',
+      codigo: CODIGO_CONTA_INATIVA,
+    };
 
     it('encerra a sessão sem toast e deixa o aviso para a tela de login', () => {
       configurar(Role.ROLE_ALUNO);
@@ -255,6 +265,17 @@ describe('errorInterceptor', () => {
       expect(router.navigate).toHaveBeenCalledOnceWith(['/coordenacao/login']);
       expect(notification.erro).not.toHaveBeenCalled();
       expect(TestBed.inject(SessaoService).consumirAvisoLogin()).toBe(MENSAGEM_SESSAO_INVALIDADA);
+    });
+
+    it('com CONTA_INATIVA, encerra a sessão sem toast e deixa o aviso de conta desativada', () => {
+      configurar(Role.ROLE_ALUNO);
+
+      http.get('/api/aluno/notificacoes/nao-lidas/contagem', silencioso).subscribe({ error: () => undefined });
+      responder('/api/aluno/notificacoes/nao-lidas/contagem', 401, contaInativa);
+
+      expect(authService.logout).toHaveBeenCalledTimes(1);
+      expect(notification.erro).not.toHaveBeenCalled();
+      expect(TestBed.inject(SessaoService).consumirAvisoLogin()).toBe(MENSAGEM_CONTA_INATIVA);
     });
 
     it('mantém o toast de sessão expirada no 401 em Blob sem código', async () => {

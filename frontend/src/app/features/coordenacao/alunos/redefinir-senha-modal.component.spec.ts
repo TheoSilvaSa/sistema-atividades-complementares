@@ -16,6 +16,7 @@ const ALUNO: AlunoResumoResponse = {
   cargaHorariaExigida: 200,
   horasAprovadas: 40,
   situacao: SituacaoAluno.PENDENTE,
+  ativo: true,
 };
 
 const RESULTADO: SenhaRedefinidaResponse = {

@@ -270,4 +270,13 @@ export interface AlunoResumoResponse {
   cargaHorariaExigida: number | null;
   horasAprovadas: number;
   situacao: SituacaoAluno;
+  ativo: boolean;
+}
+
+export interface StatusContaResponse {
+  id: number;
+  nome: string;
+  email: string;
+  matricula: string | null;
+  ativo: boolean;
 }

@@ -4,7 +4,8 @@ import { Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
-import { SessaoService } from '../../../core/services/sessao.service';
+import { CODIGO_CONTA_INATIVA, ProblemDetail } from '../../../core/models/problem-detail';
+import { MENSAGEM_CONTA_INATIVA, SessaoService } from '../../../core/services/sessao.service';
 
 @Component({
   selector: 'app-login-aluno',
@@ -113,6 +114,9 @@ export class LoginAlunoComponent {
       return 'Este portal é exclusivo para alunos. Coordenadores devem acessar o portal da coordenação.';
     }
     const status = (err as { status?: number })?.status;
+    if (status === 401 && (err as { error?: ProblemDetail })?.error?.codigo === CODIGO_CONTA_INATIVA) {
+      return MENSAGEM_CONTA_INATIVA;
+    }
     if (status === 401) {
       return 'E-mail ou senha inválidos.';
     }
