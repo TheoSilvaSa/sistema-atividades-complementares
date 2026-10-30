@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
+import br.edu.tcc.atividades.security.MotivoRecusaSessao;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 
@@ -70,6 +71,15 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     public ProblemDetail handleAuthenticationException(AuthenticationException ex) {
         return ProblemDetailFactory.criar(HttpStatus.UNAUTHORIZED, "Credenciais inválidas.");
+    }
+
+    /** Mesmo código do 401 de sessão aberta de conta inativa, para o front mostrar uma única mensagem. */
+    @ExceptionHandler(ContaInativaException.class)
+    public ProblemDetail handleContaInativa(ContaInativaException ex) {
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.UNAUTHORIZED,
+            MotivoRecusaSessao.CONTA_INATIVA.detalhe());
+        problemDetail.setProperty("codigo", MotivoRecusaSessao.CONTA_INATIVA.name());
+        return problemDetail;
     }
 
     @ExceptionHandler(AccessDeniedException.class)

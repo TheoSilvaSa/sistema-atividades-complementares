@@ -47,9 +47,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     /**
      * Sem cadastro, o token não autentica. Uma falha na consulta não é capturada: segue para o dispatch de /error
-     * (500), para o banco fora do ar não virar 401 e encerrar a sessão de todos no front.
+     * (500), para o banco fora do ar não virar 401 e encerrar a sessão de todos no front. A conta inativa vem antes
+     * da sessão invalidada (a inativação também invalida as sessões) para o aviso ao aluno ser o da conta.
      */
     private void autenticar(HttpServletRequest request, String token, String email, EstadoAcessoUsuario estado) {
+        if (!estado.ativo()) {
+            request.setAttribute(MotivoRecusaSessao.ATRIBUTO, MotivoRecusaSessao.CONTA_INATIVA);
+            return;
+        }
         if (estado.sessaoInvalidada(jwtTokenProvider.getEmitidoEm(token))) {
             request.setAttribute(MotivoRecusaSessao.ATRIBUTO, MotivoRecusaSessao.SESSAO_EXPIRADA);
             return;
