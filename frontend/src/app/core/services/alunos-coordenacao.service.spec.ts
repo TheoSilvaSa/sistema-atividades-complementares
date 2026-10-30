@@ -52,4 +52,16 @@ describe('AlunosCoordenacaoService', () => {
     expect(req.request.context.get(SILENCIAR_TOAST_ERRO)).toBeTrue();
     req.flush({});
   });
+
+  for (const acao of ['inativar', 'reativar'] as const) {
+    it(`${acao} a conta com POST na rota do aluno, sem corpo e sem toast de erro do interceptor`, () => {
+      service[acao](7).subscribe();
+
+      const req = httpMock.expectOne(`${API_BASE_URL}/coordenacao/alunos/7/${acao}`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toBeNull();
+      expect(req.request.context.get(SILENCIAR_TOAST_ERRO)).toBeTrue();
+      req.flush({});
+    });
+  }
 });

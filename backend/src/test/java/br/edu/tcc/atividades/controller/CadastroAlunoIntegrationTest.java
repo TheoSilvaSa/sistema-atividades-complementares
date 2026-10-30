@@ -130,6 +130,13 @@ class CadastroAlunoIntegrationTest {
     }
 
     @Test
+    void cadastrar_deveCriarOAlunoAtivo() throws Exception {
+        long id = cadastrarComSucesso("maria.cadastro@teste.com", "2026.001").get("id").asLong();
+
+        assertThat(jdbcTemplate.queryForObject("select ativo from usuario where id = ?", Boolean.class, id)).isTrue();
+    }
+
+    @Test
     void cadastrar_senhaGeradaDeveRespeitarAsRegras() throws Exception {
         String senha = cadastrarComSucesso("maria.cadastro@teste.com", "2026.001").get("senhaProvisoria").asText();
 

@@ -1,9 +1,9 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 
-import { AlunoResumoResponse } from '../../../core/models/dto';
+import { AlunoResumoResponse, StatusContaResponse } from '../../../core/models/dto';
 import { SituacaoAluno } from '../../../core/models/enums';
 import { Page } from '../../../core/models/page';
 import { AlunosCoordenacaoService } from '../../../core/services/alunos-coordenacao.service';
@@ -11,16 +11,31 @@ import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.s
 import { AcaoMenu, MenuAcoesComponent } from '../../../shared/components/menu-acoes/menu-acoes.component';
 import { CadastroAlunoModalComponent } from './cadastro-aluno-modal.component';
 import { RedefinirSenhaModalComponent } from './redefinir-senha-modal.component';
+import { StatusContaModalComponent } from './status-conta-modal.component';
 
 export const TAMANHO_PAGINA_ALUNOS = 10;
 
 const ACAO_REDEFINIR_SENHA = 'redefinir-senha';
-const ACOES_ALUNO: readonly AcaoMenu[] = [{ id: ACAO_REDEFINIR_SENHA, label: 'Redefinir senha' }];
+const ACAO_INATIVAR_CONTA = 'inativar-conta';
+const ACAO_REATIVAR_CONTA = 'reativar-conta';
+/** Conta inativa não oferece "Redefinir senha": o back-end recusa (422), porque a senha não serviria para entrar. */
+const ACOES_CONTA_ATIVA: readonly AcaoMenu[] = [
+  { id: ACAO_REDEFINIR_SENHA, label: 'Redefinir senha' },
+  { id: ACAO_INATIVAR_CONTA, label: 'Inativar conta' },
+];
+const ACOES_CONTA_INATIVA: readonly AcaoMenu[] = [{ id: ACAO_REATIVAR_CONTA, label: 'Reativar conta' }];
 
 @Component({
   selector: 'app-alunos',
   standalone: true,
-  imports: [CadastroAlunoModalComponent, DecimalPipe, FormsModule, MenuAcoesComponent, RedefinirSenhaModalComponent],
+  imports: [
+    CadastroAlunoModalComponent,
+    DecimalPipe,
+    FormsModule,
+    MenuAcoesComponent,
+    RedefinirSenhaModalComponent,
+    StatusContaModalComponent,
+  ],
   template: `
     <h1 class="mb-1 text-xl font-semibold text-slate-800">Alunos</h1>
     <p class="mb-6 text-sm text-slate-500">Acompanhamento da carga horária complementar e emissão do extrato individual.</p>
@@ -62,6 +77,10 @@ const ACOES_ALUNO: readonly AcaoMenu[] = [{ id: ACAO_REDEFINIR_SENHA, label: 'Re
       <app-redefinir-senha-modal [aluno]="aluno" (fechar)="alunoRedefinicao.set(null)" />
     }
 
+    @if (alunoStatusConta(); as aluno) {
+      <app-status-conta-modal [aluno]="aluno" (fechar)="aoFecharStatusConta($event)" />
+    }
+
     @if (pagina(); as p) {
       @if (p.content.length === 0) {
         <div class="rounded-2xl bg-white p-8 text-center text-sm text-slate-500 shadow-sm">Nenhum aluno encontrado.</div>
@@ -81,7 +100,17 @@ const ACOES_ALUNO: readonly AcaoMenu[] = [{ id: ACAO_REDEFINIR_SENHA, label: 'Re
               @for (aluno of p.content; track aluno.id) {
                 <tr data-testid="linha-aluno">
                   <td class="px-4 py-3">
-                    <p class="font-medium text-slate-800">{{ aluno.nome }}</p>
+                    <p class="font-medium text-slate-800">
+                      {{ aluno.nome }}
+                      @if (!aluno.ativo) {
+                        <span
+                          data-testid="badge-inativa"
+                          class="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-600"
+                        >
+                          Inativa
+                        </span>
+                      }
+                    </p>
                     <p class="text-xs text-slate-500">{{ aluno.matricula ?? '—' }}</p>
                   </td>
                   <td class="px-4 py-3 text-slate-600">
@@ -132,7 +161,7 @@ const ACOES_ALUNO: readonly AcaoMenu[] = [{ id: ACAO_REDEFINIR_SENHA, label: 'Re
                         {{ baixando().get(aluno.id) === 'csv' ? 'Gerando…' : 'Extrato CSV' }}
                       </button>
                       <app-menu-acoes
-                        [itens]="acoesAluno"
+                        [itens]="acoesPorAluno().get(aluno.id) ?? []"
                         [aberto]="menuAbertoId() === aluno.id"
                         [rotulo]="'Mais ações para ' + aluno.nome"
                         (alternar)="alternarMenu(aluno.id)"
@@ -182,9 +211,15 @@ export class AlunosComponent implements OnInit, OnDestroy {
   protected readonly carregando = signal(true);
   protected readonly baixando = signal<ReadonlyMap<number, FormatoExtrato>>(new Map());
   protected readonly cadastroAberto = signal(false);
-  protected readonly acoesAluno = ACOES_ALUNO;
   protected readonly menuAbertoId = signal<number | null>(null);
   protected readonly alunoRedefinicao = signal<AlunoResumoResponse | null>(null);
+  protected readonly alunoStatusConta = signal<AlunoResumoResponse | null>(null);
+
+  /** Itens do menu de cada linha, conforme o estado da conta (computed, nunca método no template). */
+  protected readonly acoesPorAluno = computed(
+    () =>
+      new Map((this.pagina()?.content ?? []).map((aluno) => [aluno.id, aluno.ativo ? ACOES_CONTA_ATIVA : ACOES_CONTA_INATIVA])),
+  );
   protected termoBusca = '';
   protected situacaoFiltro: SituacaoAluno | undefined;
   private paginaAtual = 0;
@@ -239,7 +274,25 @@ export class AlunosComponent implements OnInit, OnDestroy {
     this.menuAbertoId.set(null);
     if (acao === ACAO_REDEFINIR_SENHA) {
       this.alunoRedefinicao.set(aluno);
+    } else if (acao === ACAO_INATIVAR_CONTA || acao === ACAO_REATIVAR_CONTA) {
+      this.alunoStatusConta.set(aluno);
     }
+  }
+
+  /** Atualiza só a linha do aluno com o estado devolvido, sem recarregar a página. */
+  aoFecharStatusConta(resultado: StatusContaResponse | null): void {
+    this.alunoStatusConta.set(null);
+    if (resultado === null) {
+      return;
+    }
+    this.pagina.update((pagina) =>
+      pagina === null
+        ? null
+        : {
+            ...pagina,
+            content: pagina.content.map((aluno) => (aluno.id === resultado.id ? { ...aluno, ativo: resultado.ativo } : aluno)),
+          },
+    );
   }
 
   mudarPagina(pagina: number): void {

@@ -5,16 +5,18 @@ import { NavigationEnd, Router } from '@angular/router';
 import { filter, fromEvent } from 'rxjs';
 
 import { Role } from '../models/enums';
-import { CODIGO_SESSAO_EXPIRADA } from '../models/problem-detail';
+import { CODIGO_CONTA_INATIVA, CODIGO_SESSAO_EXPIRADA } from '../models/problem-detail';
 import { AuthService } from './auth.service';
 import { NotificationService } from './notification.service';
 
 export const MENSAGEM_SESSAO_EXPIRADA = 'Sua sessão expirou. Faça login novamente.';
 export const MENSAGEM_SESSAO_INVALIDADA = 'Sua sessão foi encerrada porque a senha foi alterada. Faça login novamente.';
+export const MENSAGEM_CONTA_INATIVA = 'Sua conta foi desativada. Procure a coordenação.';
 export const ROTA_TROCA_SENHA = '/trocar-senha';
 
 /** 401 com código próprio: a mensagem aparece na tela de login, no lugar do toast genérico. */
 const AVISOS_POR_CODIGO: Readonly<Record<string, string>> = {
+  [CODIGO_CONTA_INATIVA]: MENSAGEM_CONTA_INATIVA,
   [CODIGO_SESSAO_EXPIRADA]: MENSAGEM_SESSAO_INVALIDADA,
 };
 

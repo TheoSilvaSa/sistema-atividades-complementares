@@ -12,13 +12,14 @@ public record AlunoResumoResponse(
     String cursoNome,
     Integer cargaHorariaExigida,
     BigDecimal horasAprovadas,
-    SituacaoAluno situacao
+    SituacaoAluno situacao,
+    boolean ativo
 ) {
 
     public AlunoResumoResponse(Long id, String nome, String matricula, String cursoNome,
-                               Integer cargaHorariaExigida, BigDecimal horasAprovadas) {
+                               Integer cargaHorariaExigida, BigDecimal horasAprovadas, boolean ativo) {
         this(id, nome, matricula, cursoNome, cargaHorariaExigida,
             horasAprovadas.setScale(0, RoundingMode.FLOOR),
-            SituacaoAluno.de(cargaHorariaExigida, horasAprovadas));
+            SituacaoAluno.de(cargaHorariaExigida, horasAprovadas), ativo);
     }
 }

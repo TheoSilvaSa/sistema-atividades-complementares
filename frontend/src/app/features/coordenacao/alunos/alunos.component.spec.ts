@@ -12,6 +12,18 @@ import { ExtratoService } from '../../../core/services/extrato.service';
 import { AlunosComponent, TAMANHO_PAGINA_ALUNOS } from './alunos.component';
 import { CadastroAlunoModalComponent } from './cadastro-aluno-modal.component';
 import { RedefinirSenhaModalComponent } from './redefinir-senha-modal.component';
+import { StatusContaModalComponent } from './status-conta-modal.component';
+
+const INATIVO: AlunoResumoResponse = {
+  id: 3,
+  nome: 'Carla Inativa',
+  matricula: '2024003',
+  cursoNome: 'Análise e Desenvolvimento de Sistemas',
+  cargaHorariaExigida: 100,
+  horasAprovadas: 10,
+  situacao: SituacaoAluno.PENDENTE,
+  ativo: false,
+};
 
 const APTA: AlunoResumoResponse = {
   id: 1,
@@ -21,6 +33,7 @@ const APTA: AlunoResumoResponse = {
   cargaHorariaExigida: 100,
   horasAprovadas: 100,
   situacao: SituacaoAluno.APTO,
+  ativo: true,
 };
 
 const SEM_CURSO: AlunoResumoResponse = {
@@ -31,6 +44,7 @@ const SEM_CURSO: AlunoResumoResponse = {
   cargaHorariaExigida: null,
   horasAprovadas: 30,
   situacao: SituacaoAluno.PENDENTE,
+  ativo: true,
 };
 
 function pagina(content: AlunoResumoResponse[], number = 0, totalPages = 1): Page<AlunoResumoResponse> {
@@ -225,7 +239,7 @@ describe('AlunosComponent', () => {
     expect(elementos('botao-menu-acoes')[0].getAttribute('aria-label')).toBe('Mais ações para Ana Apta');
   });
 
-  it('o menu tem só a ação "Redefinir senha" e abrir o de outra linha fecha o anterior', () => {
+  it('o menu da conta ativa tem "Redefinir senha" e "Inativar conta", e abrir o de outra linha fecha o anterior', () => {
     const [menuAna, menuBruno] = elementos('botao-menu-acoes');
 
     menuAna.click();
@@ -233,6 +247,7 @@ describe('AlunosComponent', () => {
     expect(elementos('menu-acoes').length).toBe(1);
     expect(fixture.debugElement.queryAll(By.css('[role="menuitem"]')).map((e) => e.nativeElement.textContent.trim())).toEqual([
       'Redefinir senha',
+      'Inativar conta',
     ]);
 
     menuBruno.click();
@@ -267,6 +282,78 @@ describe('AlunosComponent', () => {
 
     expect(fixture.debugElement.query(By.directive(RedefinirSenhaModalComponent))).toBeNull();
     expect(alunosService.listar).not.toHaveBeenCalled();
+  });
+
+  describe('estado da conta', () => {
+    beforeEach(() => {
+      alunosService.listar.calls.reset();
+      alunosService.listar.and.returnValue(of(pagina([APTA, INATIVO])));
+      fixture = TestBed.createComponent(AlunosComponent);
+      fixture.detectChanges();
+    });
+
+    function itensDoMenu(linha: number): string[] {
+      elementos('botao-menu-acoes')[linha].click();
+      fixture.detectChanges();
+      return fixture.debugElement.queryAll(By.css('[role="menuitem"]')).map((e) => e.nativeElement.textContent.trim());
+    }
+
+    function abrirAcao(linha: number, acao: string): void {
+      elementos('botao-menu-acoes')[linha].click();
+      fixture.detectChanges();
+      elementos('acao-' + acao)[0].click();
+      fixture.detectChanges();
+    }
+
+    it('mostra o badge "Inativa" só na conta inativa', () => {
+      const linhas = elementos('linha-aluno');
+
+      expect(linhas[0].querySelector('[data-testid="badge-inativa"]')).toBeNull();
+      expect(linhas[1].querySelector('[data-testid="badge-inativa"]')?.textContent?.trim()).toBe('Inativa');
+    });
+
+    it('na conta inativa, o menu só oferece "Reativar conta"', () => {
+      expect(itensDoMenu(1)).toEqual(['Reativar conta']);
+    });
+
+    it('"Inativar conta" fecha o menu e abre a confirmação para o aluno da linha', () => {
+      abrirAcao(0, 'inativar-conta');
+
+      expect(elementos('menu-acoes').length).toBe(0);
+      const modal = fixture.debugElement.query(By.directive(StatusContaModalComponent));
+      expect(modal.componentInstance.aluno).toEqual(APTA);
+    });
+
+    it('ao confirmar, atualiza só a linha com o estado devolvido, sem recarregar a listagem', () => {
+      abrirAcao(0, 'inativar-conta');
+
+      fixture.debugElement.query(By.directive(StatusContaModalComponent)).componentInstance.fechar.emit({
+        id: APTA.id,
+        nome: APTA.nome,
+        email: 'ana@teste.com',
+        matricula: APTA.matricula,
+        ativo: false,
+      });
+      fixture.detectChanges();
+
+      expect(fixture.debugElement.query(By.directive(StatusContaModalComponent))).toBeNull();
+      expect(elementos('badge-inativa').length).toBe(2);
+      expect(itensDoMenu(0)).toEqual(['Reativar conta']);
+      expect(alunosService.listar).toHaveBeenCalledTimes(1);
+    });
+
+    it('"Reativar conta" abre a confirmação e, ao cancelar, mantém a linha', () => {
+      abrirAcao(1, 'reativar-conta');
+      const modal = fixture.debugElement.query(By.directive(StatusContaModalComponent));
+      expect(modal.componentInstance.aluno).toEqual(INATIVO);
+
+      modal.componentInstance.fechar.emit(null);
+      fixture.detectChanges();
+
+      expect(fixture.debugElement.query(By.directive(StatusContaModalComponent))).toBeNull();
+      expect(elementos('badge-inativa').length).toBe(1);
+      expect(alunosService.listar).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('mostra mensagem quando nenhum aluno é encontrado', () => {

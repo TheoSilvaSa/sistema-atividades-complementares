@@ -161,6 +161,28 @@ class LogUsuarioTransacaoIntegrationTest {
     }
 
     @Test
+    void inativacao_quandoGravacaoDoLogFalha_deveRetornar500EManterAContaAtiva() throws Exception {
+        mockMvc.perform(post("/api/coordenacao/alunos/{id}/inativar", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(coordenador)))
+            .andExpect(status().isInternalServerError());
+
+        Usuario recarregado = usuarioRepository.findById(aluno.getId()).orElseThrow();
+        assertThat(recarregado.isAtivo()).isTrue();
+        assertThat(recarregado.getSessoesInvalidadasEm()).isNull();
+    }
+
+    @Test
+    void reativacao_quandoGravacaoDoLogFalha_deveRetornar500EManterAContaInativa() throws Exception {
+        jdbcTemplate.update("update usuario set ativo = false where id = ?", aluno.getId());
+
+        mockMvc.perform(post("/api/coordenacao/alunos/{id}/reativar", aluno.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(coordenador)))
+            .andExpect(status().isInternalServerError());
+
+        assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().isAtivo()).isFalse();
+    }
+
+    @Test
     void registrar_foraDeTransacao_deveSerRecusado() {
         assertThatThrownBy(() -> logUsuarioService.registrar(coordenador, aluno, AcaoUsuario.EXTRATO_PDF_BAIXADO, "10.0.0.1"))
             .isInstanceOf(IllegalTransactionStateException.class);

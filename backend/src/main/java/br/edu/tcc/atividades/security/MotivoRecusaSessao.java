@@ -6,6 +6,7 @@ package br.edu.tcc.atividades.security;
  */
 public enum MotivoRecusaSessao {
 
+    CONTA_INATIVA("Sua conta foi desativada. Procure a coordenação."),
     SESSAO_EXPIRADA("Sua sessão foi encerrada porque a senha foi alterada. Faça login novamente.");
 
     public static final String ATRIBUTO = MotivoRecusaSessao.class.getName();

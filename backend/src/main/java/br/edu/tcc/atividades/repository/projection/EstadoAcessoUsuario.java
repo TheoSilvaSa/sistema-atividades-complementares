@@ -6,7 +6,7 @@ import java.time.temporal.ChronoUnit;
 /**
  * Estado da conta consultado a cada requisição autenticada pelo JwtAuthenticationFilter.
  */
-public record EstadoAcessoUsuario(boolean deveTrocarSenha, Instant sessoesInvalidadasEm) {
+public record EstadoAcessoUsuario(boolean ativo, boolean deveTrocarSenha, Instant sessoesInvalidadasEm) {
 
     /**
      * O iat do JWT tem precisão de segundos: o instante gravado é truncado para o token emitido no mesmo segundo

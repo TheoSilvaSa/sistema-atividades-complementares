@@ -20,6 +20,7 @@ import br.edu.tcc.atividades.dto.request.CadastrarAlunoRequest;
 import br.edu.tcc.atividades.dto.response.AlunoCadastradoResponse;
 import br.edu.tcc.atividades.dto.response.AlunoResumoResponse;
 import br.edu.tcc.atividades.dto.response.SenhaRedefinidaResponse;
+import br.edu.tcc.atividades.dto.response.StatusContaResponse;
 import br.edu.tcc.atividades.service.AlunoListagemService;
 import br.edu.tcc.atividades.service.CadastroAlunoService;
 import br.edu.tcc.atividades.service.ContaAlunoService;
@@ -62,6 +63,18 @@ public class CoordenacaoAlunoController {
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
             .body(contaAlunoService.redefinirSenha(alunoId, authentication.getName(), IpOrigem.de(httpRequest)));
+    }
+
+    @PostMapping("/{alunoId}/inativar")
+    public ResponseEntity<StatusContaResponse> inativar(@PathVariable Long alunoId, Authentication authentication,
+                                                        HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(contaAlunoService.inativar(alunoId, authentication.getName(), IpOrigem.de(httpRequest)));
+    }
+
+    @PostMapping("/{alunoId}/reativar")
+    public ResponseEntity<StatusContaResponse> reativar(@PathVariable Long alunoId, Authentication authentication,
+                                                        HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(contaAlunoService.reativar(alunoId, authentication.getName(), IpOrigem.de(httpRequest)));
     }
 
     @GetMapping("/{alunoId}/extrato")

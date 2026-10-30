@@ -117,9 +117,35 @@ class JwtAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
+    @Test
+    void contaInativa_naoDeveAutenticarEDeveGravarOMotivo() throws Exception {
+        estadoInativo(false, null);
+
+        MockHttpServletRequest requisicao = filtrar(tokenAluno());
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(requisicao.getAttribute(MotivoRecusaSessao.ATRIBUTO)).isEqualTo(MotivoRecusaSessao.CONTA_INATIVA);
+    }
+
+    @Test
+    void contaInativa_devePrevalecerSobreSessaoInvalidadaETrocaPendente() throws Exception {
+        String token = tokenAluno();
+        estadoInativo(true, jwtTokenProvider.getEmitidoEm(token).plusSeconds(5));
+
+        MockHttpServletRequest requisicao = filtrar(token);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(requisicao.getAttribute(MotivoRecusaSessao.ATRIBUTO)).isEqualTo(MotivoRecusaSessao.CONTA_INATIVA);
+    }
+
     private void estado(boolean deveTrocarSenha, Instant sessoesInvalidadasEm) {
         when(usuarioRepository.buscarEstadoAcesso(EMAIL))
-            .thenReturn(Optional.of(new EstadoAcessoUsuario(deveTrocarSenha, sessoesInvalidadasEm)));
+            .thenReturn(Optional.of(new EstadoAcessoUsuario(true, deveTrocarSenha, sessoesInvalidadasEm)));
+    }
+
+    private void estadoInativo(boolean deveTrocarSenha, Instant sessoesInvalidadasEm) {
+        when(usuarioRepository.buscarEstadoAcesso(EMAIL))
+            .thenReturn(Optional.of(new EstadoAcessoUsuario(false, deveTrocarSenha, sessoesInvalidadasEm)));
     }
 
     private String tokenAluno() {

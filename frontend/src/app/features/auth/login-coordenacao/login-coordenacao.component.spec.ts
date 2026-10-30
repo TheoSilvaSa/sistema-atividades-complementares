@@ -1,12 +1,14 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 
 import { TokenResponse } from '../../../core/models/dto';
+import { CODIGO_CONTA_INATIVA } from '../../../core/models/problem-detail';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
-import { MENSAGEM_SESSAO_INVALIDADA, SessaoService } from '../../../core/services/sessao.service';
+import { MENSAGEM_CONTA_INATIVA, MENSAGEM_SESSAO_INVALIDADA, SessaoService } from '../../../core/services/sessao.service';
 import { LoginCoordenacaoComponent } from './login-coordenacao.component';
 
 describe('LoginCoordenacaoComponent', () => {
@@ -79,5 +81,43 @@ describe('LoginCoordenacaoComponent', () => {
     entrar(false);
     fixture.detectChanges();
     expect(fixture.debugElement.query(By.css('[data-testid="aviso-sessao"]'))).toBeNull();
+  });
+
+  it('login de conta inativa (senha correta) mostra uma única mensagem no formulário, sem toast', () => {
+    authService.loginCoordenador.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 401,
+            error: { status: 401, detail: MENSAGEM_CONTA_INATIVA, codigo: CODIGO_CONTA_INATIVA },
+          }),
+      ),
+    );
+    for (const [id, valor] of [
+      ['email', 'usuario@teste.com'],
+      ['senha', 'senha123'],
+    ]) {
+      const campo: HTMLInputElement = fixture.debugElement.query(By.css(`#${id}`)).nativeElement;
+      campo.value = valor;
+      campo.dispatchEvent(new Event('input'));
+    }
+    fixture.debugElement.query(By.css('form')).triggerEventHandler('ngSubmit');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(MENSAGEM_CONTA_INATIVA);
+    expect(fixture.nativeElement.textContent).not.toContain('E-mail ou senha inválidos.');
+    expect(fixture.debugElement.query(By.css('[data-testid="aviso-sessao"]'))).toBeNull();
+    expect(notification.erro).not.toHaveBeenCalled();
+  });
+
+  it('mostra o aviso de conta desativada quando a sessão aberta foi encerrada por isso', async () => {
+    sessaoService.consumirAvisoLogin.and.returnValue(MENSAGEM_CONTA_INATIVA);
+    fixture = TestBed.createComponent(LoginCoordenacaoComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.debugElement.query(By.css('[data-testid="aviso-sessao"]')).nativeElement.textContent).toContain(
+      MENSAGEM_CONTA_INATIVA,
+    );
   });
 });

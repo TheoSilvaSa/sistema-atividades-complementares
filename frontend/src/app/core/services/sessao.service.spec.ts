@@ -5,10 +5,10 @@ import { Event, NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 
 import { Role } from '../models/enums';
-import { CODIGO_SESSAO_EXPIRADA } from '../models/problem-detail';
+import { CODIGO_CONTA_INATIVA, CODIGO_SESSAO_EXPIRADA } from '../models/problem-detail';
 import { AuthService } from './auth.service';
 import { NotificationService } from './notification.service';
-import { MENSAGEM_SESSAO_EXPIRADA, MENSAGEM_SESSAO_INVALIDADA, SessaoService } from './sessao.service';
+import { MENSAGEM_CONTA_INATIVA, MENSAGEM_SESSAO_EXPIRADA, MENSAGEM_SESSAO_INVALIDADA, SessaoService } from './sessao.service';
 
 const STORAGE_KEY = 'tcc_auth_token';
 
@@ -162,6 +162,16 @@ describe('SessaoService', () => {
       expect(router.navigate).toHaveBeenCalledOnceWith(['/login']);
       expect(sessaoService.consumirAvisoLogin()).toBe(MENSAGEM_SESSAO_INVALIDADA);
       expect(sessaoService.consumirAvisoLogin()).toBeNull();
+    });
+
+    it('com CONTA_INATIVA, encerra sem toast e guarda o aviso de conta desativada', () => {
+      iniciar(tokenQueExpiraEm(60_000));
+
+      sessaoService.expirar(CODIGO_CONTA_INATIVA);
+
+      expect(notification.erro).not.toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/login']);
+      expect(sessaoService.consumirAvisoLogin()).toBe(MENSAGEM_CONTA_INATIVA);
     });
 
     it('com código desconhecido, mantém o toast de sessão expirada e não guarda aviso', () => {
