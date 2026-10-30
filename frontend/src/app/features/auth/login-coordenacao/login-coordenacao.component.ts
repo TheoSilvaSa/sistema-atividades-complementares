@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { SessaoService } from '../../../core/services/sessao.service';
 
 @Component({
   selector: 'app-login-coordenacao',
@@ -44,6 +45,12 @@ import { NotificationService } from '../../../core/services/notification.service
             />
           </div>
 
+          @if (aviso()) {
+            <p data-testid="aviso-sessao" role="status" class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {{ aviso() }}
+            </p>
+          }
+
           @if (erro()) {
             <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ erro() }}</p>
           }
@@ -73,6 +80,10 @@ export class LoginCoordenacaoComponent {
   private readonly authService = inject(AuthService);
   private readonly notification = inject(NotificationService);
   private readonly router = inject(Router);
+  private readonly sessaoService = inject(SessaoService);
+
+  /** Motivo do encerramento da sessão anterior (ex.: senha alterada), exibido aqui no lugar do toast. */
+  protected readonly aviso = signal<string | null>(this.sessaoService.consumirAvisoLogin());
 
   entrar(): void {
     if (!this.email || !this.senha) {
@@ -80,6 +91,7 @@ export class LoginCoordenacaoComponent {
     }
     this.carregando.set(true);
     this.erro.set(null);
+    this.aviso.set(null);
 
     this.authService.loginCoordenador({ email: this.email, senha: this.senha }).subscribe({
       next: (resposta) => {

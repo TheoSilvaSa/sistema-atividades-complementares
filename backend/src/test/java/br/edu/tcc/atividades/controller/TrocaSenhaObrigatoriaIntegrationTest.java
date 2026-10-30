@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -40,6 +42,7 @@ import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.repository.CursoRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
+import br.edu.tcc.atividades.security.TokenDeTeste;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -67,6 +70,9 @@ class TrocaSenhaObrigatoriaIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Value("${app.jwt.secret}")
+    private String segredo;
 
     private Usuario aluno;
     private Usuario coordenador;
@@ -186,21 +192,28 @@ class TrocaSenhaObrigatoriaIntegrationTest {
     }
 
     @Test
-    void usuarioComFlagLigada_deveTrocarASenhaEDepoisAcessarComOMesmoToken() throws Exception {
+    void usuarioComFlagLigada_deveTrocarASenhaEAcessarComOTokenNovo() throws Exception {
         ligarFlag(aluno);
-        String token = token(aluno);
+        String tokenAntigo = TokenDeTeste.emitidoHa(Duration.ofSeconds(5), segredo, aluno.getEmail(), aluno.getRole());
 
-        mockMvc.perform(get("/api/aluno/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        mockMvc.perform(get("/api/aluno/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAntigo))
             .andExpect(status().isForbidden());
 
-        mockMvc.perform(put("/api/usuarios/me/senha").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        String resposta = mockMvc.perform(put("/api/usuarios/me/senha")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAntigo)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(corpoSenha(SENHA, "novaSenha1")))
-            .andExpect(status().isNoContent());
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.trocaSenhaObrigatoria").value(false))
+            .andReturn().getResponse().getContentAsString();
+        String tokenNovo = objectMapper.readTree(resposta).get("accessToken").asText();
 
         assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().isDeveTrocarSenha()).isFalse();
-        mockMvc.perform(get("/api/aluno/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        mockMvc.perform(get("/api/aluno/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenNovo))
             .andExpect(status().isOk());
+        mockMvc.perform(get("/api/aluno/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAntigo))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.codigo").value("SESSAO_EXPIRADA"));
         login(aluno.getEmail(), "novaSenha1").andExpect(jsonPath("$.trocaSenhaObrigatoria").value(false));
     }
 
@@ -211,7 +224,7 @@ class TrocaSenhaObrigatoriaIntegrationTest {
         mockMvc.perform(comToken(put("/api/usuarios/me/senha"), coordenador)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(corpoSenha(SENHA, "novaSenha1")))
-            .andExpect(status().isNoContent());
+            .andExpect(status().isOk());
 
         mockMvc.perform(comToken(get("/api/coordenacao/dashboard"), coordenador)).andExpect(status().isOk());
     }
@@ -263,11 +276,13 @@ class TrocaSenhaObrigatoriaIntegrationTest {
     }
 
     @Test
-    void tokenDeEmailSemCadastro_deveManterOComportamentoAnterior() throws Exception {
+    void tokenDeEmailSemCadastro_deveRetornar401GenericoSemCodigo() throws Exception {
         String token = jwtTokenProvider.gerarToken("sem.cadastro@teste.com", Role.ROLE_COORDENADOR);
 
         mockMvc.perform(get("/api/coordenacao/categorias").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-            .andExpect(status().isOk());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.detail").value("Autenticação necessária. Faça login novamente."))
+            .andExpect(jsonPath("$.codigo").doesNotExist());
     }
 
     private ResultActions login(String email) throws Exception {

@@ -9,12 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -51,6 +53,7 @@ import br.edu.tcc.atividades.repository.NotificacaoRepository;
 import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
+import br.edu.tcc.atividades.security.TokenDeTeste;
 import jakarta.persistence.EntityManager;
 
 @SpringBootTest
@@ -95,6 +98,9 @@ class RedefinicaoSenhaIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Value("${app.jwt.secret}")
+    private String segredo;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -248,14 +254,15 @@ class RedefinicaoSenhaIntegrationTest {
     }
 
     @Test
-    void redefinir_comSessaoDoAlunoAberta_deveBloquearOTokenAntigoAteATroca() throws Exception {
-        String tokenAluno = jwtTokenProvider.gerarToken(aluno.getEmail(), aluno.getRole());
+    void redefinir_comSessaoDoAlunoAberta_deveRecusarOTokenAntigoComSessaoExpirada() throws Exception {
+        String tokenAluno = TokenDeTeste.emitidoHa(Duration.ofSeconds(5), segredo, aluno.getEmail(), aluno.getRole());
 
         redefinirComSucesso();
 
         mockMvc.perform(get("/api/aluno/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAluno))
-            .andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.codigo").value("TROCA_SENHA_OBRIGATORIA"));
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.codigo").value("SESSAO_EXPIRADA"));
+        assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().getSessoesInvalidadasEm()).isNotNull();
     }
 
     private List<String> dadosDoAluno() {

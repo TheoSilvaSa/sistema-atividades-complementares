@@ -27,8 +27,9 @@ public class ProblemDetailAuthenticationEntryPoint implements AuthenticationEntr
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
-        ProblemDetail problemDetail = ProblemDetailFactory.criar(
-            HttpStatus.UNAUTHORIZED, "Autenticação necessária. Faça login novamente.");
+        ProblemDetail problemDetail = request.getAttribute(MotivoRecusaSessao.ATRIBUTO) instanceof MotivoRecusaSessao motivo
+            ? sessaoRecusada(motivo)
+            : ProblemDetailFactory.criar(HttpStatus.UNAUTHORIZED, "Autenticação necessária. Faça login novamente.");
         problemDetail.setInstance(URI.create(request.getRequestURI()));
 
         response.setStatus(HttpStatus.UNAUTHORIZED.value());
@@ -36,5 +37,12 @@ public class ProblemDetailAuthenticationEntryPoint implements AuthenticationEntr
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         objectMapper.writeValue(response.getOutputStream(), problemDetail);
+    }
+
+    /** O front reconhece o "codigo", encerra a sessão e mostra a mensagem na tela de login, sem toast. */
+    private static ProblemDetail sessaoRecusada(MotivoRecusaSessao motivo) {
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.UNAUTHORIZED, motivo.detalhe());
+        problemDetail.setProperty("codigo", motivo.name());
+        return problemDetail;
     }
 }

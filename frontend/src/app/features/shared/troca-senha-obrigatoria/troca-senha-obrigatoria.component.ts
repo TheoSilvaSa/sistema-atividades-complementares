@@ -37,8 +37,8 @@ export class TrocaSenhaObrigatoriaComponent {
   protected readonly authService = inject(AuthService);
   private readonly router = inject(Router);
 
+  /** A flag já foi desligada pelo token novo devolvido na troca (UsuarioService). */
   concluir(): void {
-    this.authService.concluirTrocaSenha();
     this.router.navigate([rotaInicial(this.authService.role())]);
   }
 

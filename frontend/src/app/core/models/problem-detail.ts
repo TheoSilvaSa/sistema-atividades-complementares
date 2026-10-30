@@ -1,6 +1,9 @@
 /** Código do 403 de quem ainda precisa trocar a senha provisória. */
 export const CODIGO_TROCA_SENHA_OBRIGATORIA = 'TROCA_SENHA_OBRIGATORIA';
 
+/** Código do 401 de um token emitido antes de uma troca ou redefinição de senha. */
+export const CODIGO_SESSAO_EXPIRADA = 'SESSAO_EXPIRADA';
+
 export interface ProblemDetail {
   type?: string;
   title?: string;

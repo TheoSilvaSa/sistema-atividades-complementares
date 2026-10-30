@@ -1,6 +1,7 @@
 package br.edu.tcc.atividades.service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -9,9 +10,11 @@ import org.springframework.transaction.annotation.Transactional;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.dto.request.AlterarSenhaRequest;
+import br.edu.tcc.atividades.dto.response.TokenResponse;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
+import br.edu.tcc.atividades.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -24,9 +27,15 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final LogUsuarioService logUsuarioService;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final Clock clock;
 
+    /**
+     * A troca invalida todas as sessões do usuário, inclusive a que fez o pedido. Por isso devolve um token novo,
+     * emitido depois do instante gravado: o mesmo relógio da JVM garante que ele não cai antes desse instante.
+     */
     @Transactional
-    public void alterarSenha(String email, AlterarSenhaRequest request, String ipOrigem) {
+    public TokenResponse alterarSenha(String email, AlterarSenhaRequest request, String ipOrigem) {
         Usuario usuario = usuarioRepository.findByEmail(email)
             .orElseThrow(() -> new RecursoNaoEncontradoException("Usuário não encontrado."));
 
@@ -42,6 +51,10 @@ public class UsuarioService {
 
         usuario.setSenhaHash(passwordEncoder.encode(request.novaSenha()));
         usuario.setDeveTrocarSenha(false);
+        usuario.setSessoesInvalidadasEm(clock.instant());
         logUsuarioService.registrar(usuario, usuario, AcaoUsuario.SENHA_ALTERADA, ipOrigem);
+
+        return TokenResponse.bearer(jwtTokenProvider.gerarToken(usuario.getEmail(), usuario.getRole()),
+            jwtTokenProvider.getExpirationMs(), false);
     }
 }

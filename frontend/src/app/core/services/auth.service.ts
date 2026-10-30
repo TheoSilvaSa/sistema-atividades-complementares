@@ -80,11 +80,12 @@ export class AuthService {
         }
         return resposta;
       }),
-      tap((resposta) => this.persistirSessao(resposta)),
+      tap((resposta) => this.atualizarSessao(resposta)),
     );
   }
 
-  private persistirSessao(resposta: TokenResponse): void {
+  /** Usado também após a troca da própria senha, que invalida o token em uso e devolve um novo. */
+  atualizarSessao(resposta: TokenResponse): void {
     const payload = this.decodificarToken(resposta.accessToken);
     if (!payload) {
       return;

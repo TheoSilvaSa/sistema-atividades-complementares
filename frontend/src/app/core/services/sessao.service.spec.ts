@@ -5,9 +5,10 @@ import { Event, NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 
 import { Role } from '../models/enums';
+import { CODIGO_SESSAO_EXPIRADA } from '../models/problem-detail';
 import { AuthService } from './auth.service';
 import { NotificationService } from './notification.service';
-import { MENSAGEM_SESSAO_EXPIRADA, SessaoService } from './sessao.service';
+import { MENSAGEM_SESSAO_EXPIRADA, MENSAGEM_SESSAO_INVALIDADA, SessaoService } from './sessao.service';
 
 const STORAGE_KEY = 'tcc_auth_token';
 
@@ -149,6 +150,38 @@ describe('SessaoService', () => {
     expect(notification.erro).toHaveBeenCalledTimes(1);
     expect(router.navigate).toHaveBeenCalledTimes(1);
   }));
+
+  describe('expirar com código', () => {
+    it('com SESSAO_EXPIRADA, encerra sem toast e guarda o aviso para o login, que o lê uma única vez', () => {
+      iniciar(tokenQueExpiraEm(60_000));
+
+      sessaoService.expirar(CODIGO_SESSAO_EXPIRADA);
+
+      expect(authService.getToken()).toBeNull();
+      expect(notification.erro).not.toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledOnceWith(['/login']);
+      expect(sessaoService.consumirAvisoLogin()).toBe(MENSAGEM_SESSAO_INVALIDADA);
+      expect(sessaoService.consumirAvisoLogin()).toBeNull();
+    });
+
+    it('com código desconhecido, mantém o toast de sessão expirada e não guarda aviso', () => {
+      iniciar(tokenQueExpiraEm(60_000));
+
+      sessaoService.expirar('OUTRO_CODIGO');
+
+      expect(notification.erro).toHaveBeenCalledOnceWith(MENSAGEM_SESSAO_EXPIRADA);
+      expect(sessaoService.consumirAvisoLogin()).toBeNull();
+    });
+
+    it('não guarda aviso depois do logout', () => {
+      iniciar(null);
+
+      sessaoService.expirar(CODIGO_SESSAO_EXPIRADA);
+
+      expect(sessaoService.consumirAvisoLogin()).toBeNull();
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+  });
 
   describe('exigirTrocaSenha', () => {
     afterEach(() => localStorage.removeItem('tcc_troca_senha'));

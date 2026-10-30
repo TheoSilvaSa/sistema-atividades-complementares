@@ -3,9 +3,17 @@ import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testin
 import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
 
+import { TokenResponse } from '../../../core/models/dto';
 import { NotificationService } from '../../../core/services/notification.service';
 import { UsuarioService } from '../../../core/services/usuario.service';
 import { AjustesComponent } from './ajustes.component';
+
+const RESPOSTA_TROCA: TokenResponse = {
+  accessToken: 'token-novo',
+  tokenType: 'Bearer',
+  expiresInMs: 3_600_000,
+  trocaSenhaObrigatoria: false,
+};
 
 describe('AjustesComponent', () => {
   let fixture: ComponentFixture<AjustesComponent>;
@@ -14,7 +22,7 @@ describe('AjustesComponent', () => {
 
   beforeEach(async () => {
     usuarioService = jasmine.createSpyObj<UsuarioService>('UsuarioService', ['alterarSenha']);
-    usuarioService.alterarSenha.and.returnValue(of(undefined));
+    usuarioService.alterarSenha.and.returnValue(of(RESPOSTA_TROCA));
     notification = jasmine.createSpyObj<NotificationService>('NotificationService', ['sucesso', 'erro']);
 
     TestBed.configureTestingModule({
@@ -129,7 +137,7 @@ describe('AjustesComponent', () => {
   }));
 
   it('desabilita o botão enquanto envia', () => {
-    const resposta = new Subject<void>();
+    const resposta = new Subject<TokenResponse>();
     usuarioService.alterarSenha.and.returnValue(resposta);
     preencher('antiga', 'novaSenha1', 'novaSenha1');
     enviar();
@@ -203,7 +211,7 @@ describe('AjustesComponent', () => {
     enviar();
     expect(emitidos.length).toBe(0);
 
-    usuarioService.alterarSenha.and.returnValue(of(undefined));
+    usuarioService.alterarSenha.and.returnValue(of(RESPOSTA_TROCA));
     preencher('antiga', 'novaSenha1', 'novaSenha1');
     enviar();
     expect(emitidos.length).toBe(1);
