@@ -7,6 +7,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +30,7 @@ class ContaAlunoServiceTest {
     private static final String EMAIL_COORDENADOR = "coord@teste.com";
     private static final String SENHA_GERADA = "Kx7mPq2rTz9w";
     private static final String IP = "200.10.20.30";
+    private static final Instant AGORA = Instant.parse("2026-10-30T13:45:10.500Z");
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     private UsuarioRepository usuarioRepository;
@@ -41,7 +45,8 @@ class ContaAlunoServiceTest {
         logUsuarioService = mock(LogUsuarioService.class);
         GeradorSenhaProvisoria gerador = mock(GeradorSenhaProvisoria.class);
         when(gerador.gerar()).thenReturn(SENHA_GERADA);
-        service = new ContaAlunoService(usuarioRepository, passwordEncoder, gerador, logUsuarioService);
+        service = new ContaAlunoService(usuarioRepository, passwordEncoder, gerador, logUsuarioService,
+            Clock.fixed(AGORA, ZoneOffset.UTC));
 
         coordenador = Usuario.builder().id(1L).email(EMAIL_COORDENADOR).role(Role.ROLE_COORDENADOR).build();
         aluno = Usuario.builder().id(10L).nome("Maria Souza").email("maria@fatesg.edu.br").matricula("2026-001")
@@ -58,6 +63,7 @@ class ContaAlunoServiceTest {
         assertThat(passwordEncoder.matches(SENHA_GERADA, aluno.getSenhaHash())).isTrue();
         assertThat(passwordEncoder.matches("senhaAntiga1", aluno.getSenhaHash())).isFalse();
         assertThat(aluno.isDeveTrocarSenha()).isTrue();
+        assertThat(aluno.getSessoesInvalidadasEm()).isEqualTo(AGORA);
         verify(logUsuarioService).registrar(coordenador, aluno, AcaoUsuario.SENHA_REDEFINIDA, IP);
         assertThat(resposta).isEqualTo(
             new SenhaRedefinidaResponse(10L, "Maria Souza", "maria@fatesg.edu.br", "2026-001", SENHA_GERADA));

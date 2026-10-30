@@ -1,5 +1,7 @@
 package br.edu.tcc.atividades.service;
 
+import java.time.Clock;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,8 +27,12 @@ public class ContaAlunoService {
     private final PasswordEncoder passwordEncoder;
     private final GeradorSenhaProvisoria geradorSenhaProvisoria;
     private final LogUsuarioService logUsuarioService;
+    private final Clock clock;
 
-    /** Id de coordenador responde como inexistente, para não revelar que o id existe. */
+    /**
+     * Id de coordenador responde como inexistente, para não revelar que o id existe. As sessões abertas do aluno
+     * deixam de valer: a próxima requisição com o token antigo recebe 401 SESSAO_EXPIRADA.
+     */
     @Transactional
     public SenhaRedefinidaResponse redefinirSenha(Long alunoId, String emailCoordenador, String ipOrigem) {
         Usuario coordenador = usuarioRepository.findByEmail(emailCoordenador)
@@ -38,6 +44,7 @@ public class ContaAlunoService {
         String senhaProvisoria = geradorSenhaProvisoria.gerar();
         aluno.setSenhaHash(passwordEncoder.encode(senhaProvisoria));
         aluno.setDeveTrocarSenha(true);
+        aluno.setSessoesInvalidadasEm(clock.instant());
         logUsuarioService.registrar(coordenador, aluno, AcaoUsuario.SENHA_REDEFINIDA, ipOrigem);
 
         return new SenhaRedefinidaResponse(aluno.getId(), aluno.getNome(), aluno.getEmail(), aluno.getMatricula(),

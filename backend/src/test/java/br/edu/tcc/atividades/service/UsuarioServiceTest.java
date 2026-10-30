@@ -7,6 +7,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -16,10 +19,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
+import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.dto.request.AlterarSenhaRequest;
+import br.edu.tcc.atividades.dto.response.TokenResponse;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
+import br.edu.tcc.atividades.security.JwtTokenProvider;
 
 class UsuarioServiceTest {
 
@@ -27,7 +33,11 @@ class UsuarioServiceTest {
     private static final String SENHA_ATUAL = "senhaAtual1";
     private static final String IP = "200.10.20.30";
 
+    private static final Instant AGORA = Instant.parse("2026-10-30T13:45:10.500Z");
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+    private final JwtTokenProvider jwtTokenProvider =
+        new JwtTokenProvider("chave-de-teste-com-pelo-menos-32-caracteres", 60_000);
     private UsuarioRepository usuarioRepository;
     private LogUsuarioService logUsuarioService;
     private UsuarioService usuarioService;
@@ -37,9 +47,11 @@ class UsuarioServiceTest {
     void setUp() {
         usuarioRepository = mock(UsuarioRepository.class);
         logUsuarioService = mock(LogUsuarioService.class);
-        usuarioService = new UsuarioService(usuarioRepository, passwordEncoder, logUsuarioService);
+        usuarioService = new UsuarioService(usuarioRepository, passwordEncoder, logUsuarioService, jwtTokenProvider,
+            Clock.fixed(AGORA, ZoneOffset.UTC));
 
-        usuario = Usuario.builder().id(1L).email(EMAIL).senhaHash(passwordEncoder.encode(SENHA_ATUAL)).build();
+        usuario = Usuario.builder().id(1L).email(EMAIL).role(Role.ROLE_ALUNO)
+            .senhaHash(passwordEncoder.encode(SENHA_ATUAL)).build();
         when(usuarioRepository.findByEmail(EMAIL)).thenReturn(Optional.of(usuario));
     }
 
@@ -53,6 +65,25 @@ class UsuarioServiceTest {
         assertThat(passwordEncoder.matches("novaSenha2", usuario.getSenhaHash())).isTrue();
         assertThat(passwordEncoder.matches(SENHA_ATUAL, usuario.getSenhaHash())).isFalse();
         verify(logUsuarioService).registrar(usuario, usuario, AcaoUsuario.SENHA_ALTERADA, IP);
+    }
+
+    @Test
+    void alterarSenha_deveInvalidarAsSessoesEDevolverTokenNovoDoUsuario() {
+        TokenResponse resposta = usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest(SENHA_ATUAL, "novaSenha2"), IP);
+
+        assertThat(usuario.getSessoesInvalidadasEm()).isEqualTo(AGORA);
+        assertThat(resposta.tokenType()).isEqualTo("Bearer");
+        assertThat(resposta.trocaSenhaObrigatoria()).isFalse();
+        assertThat(resposta.expiresInMs()).isEqualTo(60_000);
+        assertThat(jwtTokenProvider.getEmail(resposta.accessToken())).isEqualTo(EMAIL);
+        assertThat(jwtTokenProvider.getRole(resposta.accessToken())).isEqualTo(Role.ROLE_ALUNO.name());
+    }
+
+    @Test
+    void alterarSenha_comSenhaAtualIncorreta_naoDeveInvalidarAsSessoes() {
+        assertThatThrownBy(() -> usuarioService.alterarSenha(EMAIL, new AlterarSenhaRequest("errada123", "novaSenha2"), IP))
+            .isInstanceOf(RegraNegocioException.class);
+        assertThat(usuario.getSessoesInvalidadasEm()).isNull();
     }
 
     @Test

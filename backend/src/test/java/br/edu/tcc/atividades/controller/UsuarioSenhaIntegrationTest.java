@@ -1,17 +1,24 @@
 package br.edu.tcc.atividades.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -20,12 +27,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.repository.LogUsuarioRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.JwtTokenProvider;
+import br.edu.tcc.atividades.security.TokenDeTeste;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -36,6 +46,7 @@ class UsuarioSenhaIntegrationTest {
     private static final String URL = "/api/usuarios/me/senha";
     private static final String SENHA_ALUNO = "senha123";
     private static final String SENHA_COORDENADOR_ANTIGA = "abc";
+    private static final String ROTA_DO_ALUNO = "/api/aluno/notificacoes/nao-lidas/contagem";
 
     @Autowired
     private MockMvc mockMvc;
@@ -55,6 +66,12 @@ class UsuarioSenhaIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Value("${app.jwt.secret}")
+    private String segredo;
+
     private Usuario aluno;
     private Usuario coordenador;
 
@@ -66,10 +83,76 @@ class UsuarioSenhaIntegrationTest {
     }
 
     @Test
-    void alterarSenha_comoAluno_deveRetornar204EGravarNovoHash() throws Exception {
-        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isNoContent());
+    void alterarSenha_comoAluno_deveRetornar200EGravarNovoHash() throws Exception {
+        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isOk());
 
         assertThat(passwordEncoder.matches("novaSenha1", hashAtual(aluno))).isTrue();
+    }
+
+    @Test
+    void alterarSenha_deveDevolverTokenNovoComNoStore() throws Exception {
+        alterar(aluno, SENHA_ALUNO, "novaSenha1")
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+            .andExpect(jsonPath("$.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.tokenType").value("Bearer"))
+            .andExpect(jsonPath("$.expiresInMs").value(jwtTokenProvider.getExpirationMs()))
+            .andExpect(jsonPath("$.trocaSenhaObrigatoria").value(false));
+    }
+
+    @Test
+    void alterarSenha_tokenNovoDeveFuncionarEOAntigoDeveSerRecusadoComSessaoExpirada() throws Exception {
+        String tokenAntigo = TokenDeTeste.emitidoHa(Duration.ofSeconds(5), segredo, aluno.getEmail(), aluno.getRole());
+
+        String tokenNovo = tokenDaResposta(alterarComToken(tokenAntigo, SENHA_ALUNO, "novaSenha1")
+            .andExpect(status().isOk()));
+
+        mockMvc.perform(get(ROTA_DO_ALUNO).header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAntigo))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+            .andExpect(jsonPath("$.codigo").value("SESSAO_EXPIRADA"))
+            .andExpect(jsonPath("$.detail")
+                .value("Sua sessão foi encerrada porque a senha foi alterada. Faça login novamente."));
+        mockMvc.perform(get(ROTA_DO_ALUNO).header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenNovo))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    void alterarSenha_tokenEmitidoNoMesmoSegundoDaTroca_deveSerAceitoEODoSegundoAnteriorRecusado() throws Exception {
+        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isOk());
+        Instant segundoDaTroca = usuarioRepository.findById(aluno.getId()).orElseThrow()
+            .getSessoesInvalidadasEm().truncatedTo(ChronoUnit.SECONDS);
+
+        String tokenDoMesmoSegundo = TokenDeTeste.emitidoEm(segundoDaTroca, segredo, aluno.getEmail(), aluno.getRole());
+        String tokenDoSegundoAnterior = TokenDeTeste.emitidoEm(segundoDaTroca.minusSeconds(1), segredo,
+            aluno.getEmail(), aluno.getRole());
+
+        mockMvc.perform(get(ROTA_DO_ALUNO).header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenDoMesmoSegundo))
+            .andExpect(status().isOk());
+        mockMvc.perform(get(ROTA_DO_ALUNO).header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenDoSegundoAnterior))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.codigo").value("SESSAO_EXPIRADA"));
+    }
+
+    @Test
+    void alterarSenha_comoCoordenador_deveContinuarComAcessoPeloTokenNovo() throws Exception {
+        String tokenAntigo = TokenDeTeste.emitidoHa(Duration.ofSeconds(5), segredo, coordenador.getEmail(),
+            coordenador.getRole());
+
+        String tokenNovo = tokenDaResposta(alterarComToken(tokenAntigo, SENHA_COORDENADOR_ANTIGA, "novaSenha1")
+            .andExpect(status().isOk()));
+
+        mockMvc.perform(get("/api/coordenacao/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenNovo))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/coordenacao/dashboard").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenAntigo))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void alterarSenha_comSenhaAtualIncorreta_naoDeveInvalidarAsSessoes() throws Exception {
+        alterar(aluno, "errada123", "novaSenha1").andExpect(status().isUnprocessableEntity());
+
+        assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().getSessoesInvalidadasEm()).isNull();
     }
 
     @Test
@@ -77,7 +160,7 @@ class UsuarioSenhaIntegrationTest {
         aluno.setDeveTrocarSenha(true);
         usuarioRepository.saveAndFlush(aluno);
 
-        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isNoContent());
+        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isOk());
 
         assertThat(usuarioRepository.findById(aluno.getId()).orElseThrow().isDeveTrocarSenha()).isFalse();
     }
@@ -94,7 +177,7 @@ class UsuarioSenhaIntegrationTest {
 
     @Test
     void alterarSenha_deveRegistrarLogComAutorAlvoEIpDoXForwardedFor() throws Exception {
-        alterar(aluno, SENHA_ALUNO, "novaSenha1", "203.0.113.7, 10.0.0.1").andExpect(status().isNoContent());
+        alterar(aluno, SENHA_ALUNO, "novaSenha1", "203.0.113.7, 10.0.0.1").andExpect(status().isOk());
 
         assertThat(logUsuarioRepository.findByUsuarioAlvoIdOrderByTimestampDesc(aluno.getId()))
             .singleElement()
@@ -112,7 +195,7 @@ class UsuarioSenhaIntegrationTest {
     void alterarSenha_naoDeveGravarSenhaNemHashNoLog() throws Exception {
         String hashAnterior = hashAtual(aluno);
 
-        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isNoContent());
+        alterar(aluno, SENHA_ALUNO, "novaSenha1").andExpect(status().isOk());
 
         String hashNovo = hashAtual(aluno);
         List<String> linhas = jdbcTemplate.queryForList(
@@ -129,8 +212,8 @@ class UsuarioSenhaIntegrationTest {
     }
 
     @Test
-    void alterarSenha_comoCoordenadorComSenhaAntigaForaDoPadrao_deveRetornar204() throws Exception {
-        alterar(coordenador, SENHA_COORDENADOR_ANTIGA, "novaSenha1").andExpect(status().isNoContent());
+    void alterarSenha_comoCoordenadorComSenhaAntigaForaDoPadrao_deveRetornar200() throws Exception {
+        alterar(coordenador, SENHA_COORDENADOR_ANTIGA, "novaSenha1").andExpect(status().isOk());
 
         assertThat(passwordEncoder.matches("novaSenha1", hashAtual(coordenador))).isTrue();
     }
@@ -192,6 +275,17 @@ class UsuarioSenhaIntegrationTest {
             .header("X-Forwarded-For", forwardedFor)
             .contentType(MediaType.APPLICATION_JSON)
             .content(corpo(senhaAtual, novaSenha)));
+    }
+
+    private ResultActions alterarComToken(String token, String senhaAtual, String novaSenha) throws Exception {
+        return mockMvc.perform(put(URL)
+            .header("Authorization", "Bearer " + token)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(corpo(senhaAtual, novaSenha)));
+    }
+
+    private String tokenDaResposta(ResultActions resultado) throws Exception {
+        return objectMapper.readTree(resultado.andReturn().getResponse().getContentAsString()).get("accessToken").asText();
     }
 
     private String corpo(String senhaAtual, String novaSenha) {

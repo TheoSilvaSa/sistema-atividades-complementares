@@ -6,4 +6,8 @@ public record TokenResponse(
     long expiresInMs,
     boolean trocaSenhaObrigatoria
 ) {
+
+    public static TokenResponse bearer(String accessToken, long expiresInMs, boolean trocaSenhaObrigatoria) {
+        return new TokenResponse(accessToken, "Bearer", expiresInMs, trocaSenhaObrigatoria);
+    }
 }

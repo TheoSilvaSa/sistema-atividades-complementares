@@ -20,7 +20,10 @@ public final class TokenDeTeste {
     }
 
     public static String emitidoHa(Duration atraso, String segredo, String email, Role role) {
-        Instant emitidoEm = Instant.now().minus(atraso);
+        return emitidoEm(Instant.now().minus(atraso), segredo, email, role);
+    }
+
+    public static String emitidoEm(Instant emitidoEm, String segredo, String email, Role role) {
         return Jwts.builder()
             .subject(email)
             .claim("role", role.name())
