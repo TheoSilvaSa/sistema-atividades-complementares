@@ -6,6 +6,7 @@ import { CertificadoService } from '../../../core/services/certificado.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { ProtocoloResponse } from '../../../core/models/dto';
 import { mensagemRevisaoAluno, statusAlunoBadgeClass, statusAlunoLabel } from '../../../shared/utils/status.util';
+import { urlVisualizacaoDocumento } from '../../../shared/utils/documento-url.util';
 
 @Component({
   selector: 'app-historico',
@@ -124,7 +125,7 @@ export class HistoricoComponent implements OnInit {
   /** Mantém a mesma referência entre as detecções de mudanças (como as do polling do sino): um
    * SafeResourceUrl novo a cada ciclo recarregaria o comprovante e, após a expiração, com a URL vencida. */
   protected readonly documentoUrlSeguro = computed(() =>
-    this.sanitizer.bypassSecurityTrustResourceUrl(this.documentoUrl() ?? ''),
+    this.sanitizer.bypassSecurityTrustResourceUrl(urlVisualizacaoDocumento(this.documentoUrl() ?? '', 'completo')),
   );
 
   protected readonly statusAlunoLabel = statusAlunoLabel;

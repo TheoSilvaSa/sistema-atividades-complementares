@@ -18,6 +18,7 @@ import {
   StatusProtocolo,
 } from '../../../core/models/enums';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel, statusPreliminarLabel } from '../../../shared/utils/status.util';
+import { urlVisualizacaoDocumento } from '../../../shared/utils/documento-url.util';
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
 import { VisualizadorDocumentoComponent } from '../../../shared/components/visualizador-documento/visualizador-documento.component';
@@ -277,14 +278,15 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   private readonly urlExpandida = signal<string | null>(null);
 
   /** Mantém a mesma referência entre as detecções de mudanças: um SafeResourceUrl novo a cada
-   * ciclo faria o iframe recarregar a cada tecla e, após a expiração, com a URL vencida. */
+   * ciclo faria o iframe recarregar a cada tecla e, após a expiração, com a URL vencida. A coluna
+   * é estreita para a barra do visualizador de PDF do Chrome, por isso o modo compacto. */
   protected readonly documentoUrlSeguro = computed(() =>
-    this.sanitizer.bypassSecurityTrustResourceUrl(this.dados()?.presignedUrl ?? ''),
+    this.sanitizer.bypassSecurityTrustResourceUrl(urlVisualizacaoDocumento(this.dados()?.presignedUrl ?? '', 'compacto')),
   );
 
   protected readonly urlExpandidaSegura = computed(() => {
     const url = this.urlExpandida();
-    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
+    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(urlVisualizacaoDocumento(url, 'completo')) : null;
   });
 
   protected readonly somenteLeitura = computed(() => {
