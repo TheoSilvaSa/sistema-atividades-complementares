@@ -63,6 +63,11 @@ public class Usuario {
     @Column(name = "deve_trocar_senha", nullable = false)
     private boolean deveTrocarSenha;
 
+    /** Sem o @Builder.Default, todo usuário criado pelo builder (cadastro de aluno, testes) nasceria inativo. */
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean ativo = true;
+
     /** Tokens emitidos antes deste instante (truncado para segundos) são recusados pelo JwtAuthenticationFilter. */
     @Column(name = "sessoes_invalidadas_em")
     private Instant sessoesInvalidadasEm;
