@@ -150,7 +150,7 @@ const MODO_LABELS: Record<ModoCalculoCategoria, string> = {
               placeholder="Nome da categoria"
               [(ngModel)]="formulario.nome"
             />
-            <select class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" [(ngModel)]="formulario.eixoAcademico">
+            <select class="self-start rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" [(ngModel)]="formulario.eixoAcademico">
               <option [ngValue]="null" disabled>Eixo acadêmico</option>
               @for (eixo of eixos; track eixo) {
                 <option [ngValue]="eixo">{{ eixoLabel(eixo) }}</option>
