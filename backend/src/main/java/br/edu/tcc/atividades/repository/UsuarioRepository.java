@@ -1,11 +1,13 @@
 package br.edu.tcc.atividades.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -35,9 +37,20 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     Optional<Usuario> findByEmail(String email);
 
-    @Query("select new br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario(u.ativo, u.deveTrocarSenha, u.sessoesInvalidadasEm) "
-        + "from Usuario u where u.email = :email")
+    @Query("select new br.edu.tcc.atividades.repository.projection.EstadoAcessoUsuario("
+        + "u.ativo, u.deveTrocarSenha, u.sessoesInvalidadasEm) from Usuario u where u.email = :email")
     Optional<EstadoAcessoUsuario> buscarEstadoAcesso(@Param("email") String email);
+
+    /** Devolve 1 só para quem mudou o estado: conta já inativa (ou de coordenador) não é tocada. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Usuario u set u.ativo = false, u.sessoesInvalidadasEm = :instante "
+        + "where u.id = :id and u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO and u.ativo = true")
+    int inativarAluno(@Param("id") Long id, @Param("instante") Instant instante);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Usuario u set u.ativo = true "
+        + "where u.id = :id and u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO and u.ativo = false")
+    int reativarAluno(@Param("id") Long id);
 
     boolean existsByEmail(String email);
 
@@ -66,7 +79,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     Optional<Usuario> findAlunoComCursoById(@Param("id") Long id);
 
     @Query(value = "select new br.edu.tcc.atividades.dto.response.AlunoResumoResponse("
-        + "u.id, u.nome, u.matricula, c.nome, c.cargaHorariaComplementarExigida, " + HORAS_APROVADAS + ") "
+        + "u.id, u.nome, u.matricula, c.nome, c.cargaHorariaComplementarExigida, " + HORAS_APROVADAS + ", u.ativo) "
         + FILTROS_LISTAGEM_ALUNOS + " order by lower(u.nome), u.id",
         countQuery = "select count(u) " + FILTROS_LISTAGEM_ALUNOS)
     Page<AlunoResumoResponse> listarAlunosComHorasAprovadas(@Param("termoBusca") String termoBusca,

@@ -2,7 +2,10 @@ package br.edu.tcc.atividades.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,7 +24,9 @@ import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoUsuario;
 import br.edu.tcc.atividades.domain.enums.Role;
 import br.edu.tcc.atividades.dto.response.SenhaRedefinidaResponse;
+import br.edu.tcc.atividades.dto.response.StatusContaResponse;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
+import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
 import br.edu.tcc.atividades.security.GeradorSenhaProvisoria;
 
@@ -89,6 +94,65 @@ class ContaAlunoServiceTest {
             .hasMessage("Aluno não encontrado: id=2");
         assertThat(outroCoordenador.getSenhaHash()).isEqualTo("hash");
         assertThat(outroCoordenador.isDeveTrocarSenha()).isFalse();
+        verifyNoInteractions(logUsuarioService);
+    }
+
+    @Test
+    void redefinirSenha_deAlunoInativo_deveLancarRegraNegocioSemAlterarASenha() {
+        aluno.setAtivo(false);
+        String hashAnterior = aluno.getSenhaHash();
+
+        assertThatThrownBy(() -> service.redefinirSenha(10L, EMAIL_COORDENADOR, IP))
+            .isInstanceOf(RegraNegocioException.class)
+            .hasMessage("Conta inativa. Reative a conta antes de redefinir a senha.");
+        assertThat(aluno.getSenhaHash()).isEqualTo(hashAnterior);
+        assertThat(aluno.getSessoesInvalidadasEm()).isNull();
+        verifyNoInteractions(logUsuarioService);
+    }
+
+    @Test
+    void inativar_quandoOUpdateMudaOEstado_deveInvalidarAsSessoesERegistrarLog() {
+        when(usuarioRepository.inativarAluno(10L, AGORA)).thenReturn(1);
+
+        StatusContaResponse resposta = service.inativar(10L, EMAIL_COORDENADOR, IP);
+
+        verify(logUsuarioService).registrar(coordenador, aluno, AcaoUsuario.CONTA_INATIVADA, IP);
+        assertThat(resposta).isEqualTo(new StatusContaResponse(10L, "Maria Souza", "maria@fatesg.edu.br", "2026-001", false));
+    }
+
+    @Test
+    void inativar_contaJaInativa_naoDeveRegistrarLog() {
+        when(usuarioRepository.inativarAluno(10L, AGORA)).thenReturn(0);
+
+        assertThat(service.inativar(10L, EMAIL_COORDENADOR, IP).ativo()).isFalse();
+        verifyNoInteractions(logUsuarioService);
+    }
+
+    @Test
+    void reativar_quandoOUpdateMudaOEstado_deveRegistrarLog() {
+        when(usuarioRepository.reativarAluno(10L)).thenReturn(1);
+
+        assertThat(service.reativar(10L, EMAIL_COORDENADOR, IP).ativo()).isTrue();
+        verify(logUsuarioService).registrar(coordenador, aluno, AcaoUsuario.CONTA_REATIVADA, IP);
+    }
+
+    @Test
+    void reativar_contaJaAtiva_naoDeveRegistrarLog() {
+        when(usuarioRepository.reativarAluno(10L)).thenReturn(0);
+
+        assertThat(service.reativar(10L, EMAIL_COORDENADOR, IP).ativo()).isTrue();
+        verifyNoInteractions(logUsuarioService);
+    }
+
+    @Test
+    void inativar_comIdDeCoordenador_deveLancarNaoEncontradoSemExecutarOUpdate() {
+        when(usuarioRepository.findById(2L))
+            .thenReturn(Optional.of(Usuario.builder().id(2L).role(Role.ROLE_COORDENADOR).build()));
+
+        assertThatThrownBy(() -> service.inativar(2L, EMAIL_COORDENADOR, IP))
+            .isInstanceOf(RecursoNaoEncontradoException.class)
+            .hasMessage("Aluno não encontrado: id=2");
+        verify(usuarioRepository, never()).inativarAluno(anyLong(), any());
         verifyNoInteractions(logUsuarioService);
     }
 
