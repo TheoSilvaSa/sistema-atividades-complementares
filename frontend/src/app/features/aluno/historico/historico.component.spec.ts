@@ -149,5 +149,23 @@ describe('HistoricoComponent', () => {
       expect(certificadoService.obterDocumento).toHaveBeenCalledWith(2);
       expect(iframe().src).toBe(URL_SEGUNDO);
     });
+
+    it('abre o PDF sem painel lateral e ajustado à largura, mantendo a barra de ferramentas', () => {
+      const urlPdf = `${location.origin}/__comprovantes__/certificado.pdf?X-Amz-Signature=abc123`;
+      certificadoService.obterDocumento.and.returnValue(of({ presignedUrl: urlPdf }));
+
+      abrirComprovante(0);
+
+      expect(iframe().src).toBe(`${urlPdf}#navpanes=0&view=FitH&pagemode=none&zoom=page-width`);
+    });
+
+    it('não altera a URL de imagem', () => {
+      const urlImagem = `${location.origin}/__comprovantes__/certificado.jpg?X-Amz-Signature=abc123`;
+      certificadoService.obterDocumento.and.returnValue(of({ presignedUrl: urlImagem }));
+
+      abrirComprovante(0);
+
+      expect(iframe().src).toBe(urlImagem);
+    });
   });
 });

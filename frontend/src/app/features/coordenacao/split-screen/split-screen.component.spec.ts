@@ -34,6 +34,9 @@ const DADOS: SplitScreenResponse = {
   avaliadoPorNome: null,
 };
 
+const URL_PDF = `${location.origin}/__comprovantes__/certificado.pdf?X-Amz-Signature=abc123`;
+const URL_IMAGEM = `${location.origin}/__comprovantes__/certificado.png?X-Amz-Signature=abc123`;
+
 describe('SplitScreenComponent', () => {
   let fixture: ComponentFixture<SplitScreenComponent>;
   let extratoService: jasmine.SpyObj<ExtratoService>;
@@ -239,6 +242,18 @@ describe('SplitScreenComponent', () => {
       expect(String(gravacoesSrc.calls.mostRecent().args[0])).toBe(urlNova);
       expect(iframeDaTela().src).toBe(urlNova);
     });
+
+    it('abre o PDF sem painel lateral, ajustado à largura e sem a barra de ferramentas', () => {
+      criar({ ...DADOS, presignedUrl: URL_PDF });
+
+      expect(iframeDaTela().src).toBe(`${URL_PDF}#toolbar=0&navpanes=0&view=FitH&pagemode=none&zoom=page-width`);
+    });
+
+    it('não altera a URL de imagem', () => {
+      criar({ ...DADOS, presignedUrl: URL_IMAGEM });
+
+      expect(iframeDaTela().src).toBe(URL_IMAGEM);
+    });
   });
 
   describe('documento expandido', () => {
@@ -260,6 +275,22 @@ describe('SplitScreenComponent', () => {
       expect(iframeDaJanela()!.src).toBe(URL_NOVA);
       expect(elemento<HTMLIFrameElement>('iframe[title="Documento do certificado"]')!.src).toBe(DADOS.presignedUrl);
       expect(triagemService.splitScreen).toHaveBeenCalledTimes(1);
+    });
+
+    it('abre o PDF sem painel lateral e ajustado à largura, mantendo a barra de ferramentas', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_PDF));
+
+      expandir();
+
+      expect(iframeDaJanela()!.src).toBe(`${URL_PDF}#navpanes=0&view=FitH&pagemode=none&zoom=page-width`);
+    });
+
+    it('não altera a URL de imagem na janela', () => {
+      triagemService.renovarUrlDocumento.and.returnValue(of(URL_IMAGEM));
+
+      expandir();
+
+      expect(iframeDaJanela()!.src).toBe(URL_IMAGEM);
     });
 
     it('busca uma URL nova a cada abertura', () => {
