@@ -188,7 +188,7 @@ const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a jan
               <textarea
                 id="justificativa"
                 rows="3"
-                class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                class="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 [(ngModel)]="justificativa"
                 placeholder="Explique o motivo da decisão, se necessário"
               ></textarea>
