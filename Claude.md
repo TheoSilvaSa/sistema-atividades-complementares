@@ -10,7 +10,7 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 
 - **Back-end:** Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation), Maven, Lombok, JWT (jjwt 0.12), OpenPDF 2.4 (extrato) e PDFBox 3 (conversão de PDF e leitura nos testes).
 - **Front-end:** Angular 17 com TypeScript, standalone components, Signals/RxJS, Tailwind CSS e Chart.js 4.5 (só no painel da coordenação).
-- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V11). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
+- **Banco:** PostgreSQL 16. Esquema versionado **exclusivamente** pelo Flyway (`backend/src/main/resources/db/migration`, V1 a V12). `ddl-auto: validate`: nunca alterar o esquema por fora de uma nova migração.
 - **Desenvolvimento local:** `docker-compose.yml` sobe apenas o PostgreSQL, com o banco de desenvolvimento e o de testes (ver Testes). Back-end na porta 8080 (perfil `dev`), front-end em `http://localhost:4200`.
 - **Perfis Spring:** `dev`, `prod` e `test`. Credenciais sempre por variável de ambiente (`DB_*`, `JWT_SECRET`, `AWS_REGION`, `S3_BUCKET_NAME`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_CONNECT_TIMEOUT_MS`, `GEMINI_READ_TIMEOUT_MS`, `GEMINI_TOTAL_TIMEOUT_MS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_BACKOFF_INITIAL_MS`, `GEMINI_MIN_ATTEMPT_MS`, `TEXTRACT_TIMEOUT_MS`, `TEXTRACT_MIN_CONFIDENCE`, `CORS_ALLOWED_ORIGINS`).
 - **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
@@ -94,7 +94,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 
 - Implementada com o enum `StatusProtocolo` e validação na camada de serviço (não há classes do padrão State).
 - Como o pipeline é síncrono, o protocolo é gravado **direto** em `AGUARDANDO_AUDITORIA` ou `REVISAO_NECESSARIA`.
-- Protocolo `APROVADO` ou `REJEITADO` não aceita nova decisão (HTTP 422).
+- Protocolo `APROVADO` ou `REJEITADO` não aceita nova decisão (HTTP 422 com `codigo: "PROTOCOLO_JA_FINALIZADO"`).
 - Motivos de revisão (`MotivoRevisao`): `BAIXA_CONFIANCA_OCR`, `CARGA_HORARIA_NAO_IDENTIFICADA`, `DIVERGENCIA_DADOS_ALUNO`, `TEXTRACT_INDISPONIVEL`.
 
 ### Motor de regras (RF05, RF08, RF11, RNF07)
@@ -118,6 +118,11 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Ações (`AcaoAuditoria`): `APROVAR`, `REJEITAR` (justificativa obrigatória, senão 422) e `CANCELAR` (não altera status nem move arquivo, mas **registra log**).
 - `APROVAR`/`REJEITAR`: atualiza o protocolo, define o avaliador, move o arquivo para `processados/` e registra o log.
 - `log_auditoria` é append-only: `usuario_id`, `protocolo_id`, `acao_realizada`, `justificativa`, `ip_origem` (considera `X-Forwarded-For`, via `IpOrigem.de`) e `timestamp`.
+- **Decisões concorrentes do mesmo protocolo:** controle otimista com `protocolo.versao` (V12, `@Version`), sem versão no corpo da requisição: a decisão é a única escrita em protocolo depois da criação, e o status só avança.
+  - Quem lê o protocolo depois do commit da outra decisão recebe o **422** `PROTOCOLO_JA_FINALIZADO`; quem leu antes recebe o **409** `codigo: "DECISAO_CONCORRENTE"` ("Este certificado acabou de ser decidido por outro coordenador. Recarregue a página."). Nos dois casos, nada é gravado.
+  - Ordem em `decidir()`, que não deve ser alterada: calcular as horas → aplicar os setters → `saveAndFlush` → publicar o evento → log → notificação. O flush explícito traz o conflito para um único ponto, traduzido para `DecisaoConcorrenteException`; sem ele, a proteção dependeria do flush automático de uma consulta sem relação com a gravação (hoje, `findByProtocoloId`). O perdedor não publica o evento, então o arquivamento roda uma única vez.
+  - `CANCELAR` fica fora do controle: não altera o protocolo nem incrementa a versão, para não derrubar a decisão real de outro coordenador. Concorrente com uma decisão, os dois registros ficam no log. A simulação de recálculo é só leitura e também não participa.
+  - **Risco conhecido:** a versão protege um protocolo, não o saldo do aluno. Duas aprovações simultâneas de protocolos **diferentes** do mesmo aluno leem o mesmo saldo e podem ultrapassar o teto da categoria ou a carga do curso. A correção prevista é um lock pessimista na linha do aluno no início do `decidir()`.
 - **Arquivamento no S3 após o commit:** `decidir()` não mexe no S3 nem no `path`; só publica o `DocumentoDecididoEvent`. O `ArquivamentoDocumentoListener` (`@TransactionalEventListener(AFTER_COMMIT)`) faz, nesta ordem:
   1. `S3Service.copiarParaProcessados`;
   2. grava o novo `path` numa transação nova (`REQUIRES_NEW`);
@@ -274,6 +279,7 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
   - desempenho da IA: percentual que foi direto para auditoria e barras por motivo de revisão.
 - `triagem`: fila paginada com filtros por status e categoria e busca por nome ou matrícula, mais a aba Histórico (split-screen somente leitura). Aluno, categoria e avaliador vêm junto com os protocolos (`@EntityGraph` em `buscarPorFiltros`, com `countQuery` explícito): 2 consultas por página.
 - `protocolos/:id`: split-screen com o documento à esquerda e o formulário à direita, simulação do recálculo, Aprovar/Rejeitar/Cancelar e atalhos "Extrato PDF" e "Extrato CSV" do aluno (usam o `alunoId` do `SplitScreenResponse`).
+  - Recusa por decisão de outro coordenador (`DECISAO_CONCORRENTE` ou `PROTOCOLO_JA_FINALIZADO`): sem toast, a tela mostra o aviso `data-testid="aviso-decisao"` com a mensagem do servidor e o botão "Recarregar", e bloqueia Aprovar, Rejeitar e Cancelar. "Recarregar" busca o `split-screen` de novo e mostra o painel "Protocolo finalizado"; se a busca falhar, o aviso fica para nova tentativa. Os demais erros da decisão continuam com toast.
   - Em "Inferências do OCR", a linha "Nome no cadastro" fica logo abaixo de "Nome detectado". O nome detectado ganha destaque âmbar (com o `title` "Não confere com o nome do cadastro") quando `motivoRevisao` é `DIVERGENCIA_DADOS_ALUNO`, pelo `computed` `nomeDivergente`. A regra de nome **não** é repetida no front-end. Como o motivo é um só e segue a ordem dos gatilhos, uma divergência mascarada por `BAIXA_CONFIANCA_OCR` ou `CARGA_HORARIA_NAO_IDENTIFICADA` não recebe destaque; a comparação lado a lado continua visível.
   - Botão "Expandir" no quadro "Documento original", também nos protocolos já decididos: abre o `<app-visualizador-documento>` (`shared/components`), uma janela modal de ~95vw × 90vh em `z-40`, abaixo dos toasts. Ela fecha pelo botão "Fechar", pelo Esc ou por clique no fundo, prende o foco e o devolve ao botão ao fechar.
   - Como a presignedUrl expira em 300 s, cada abertura busca uma URL nova com `TriagemService.renovarUrlDocumento`, que chama o mesmo `GET .../split-screen` (só leitura: não gera log nem muda status) com `SILENCIAR_TOAST_ERRO`. Durante a busca, a janela mostra um indicador; em caso de erro, uma mensagem própria.
@@ -309,14 +315,15 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - Camadas estritas: `controller → service → repository → domain/entity`.
 - DTOs como Java Records. Nunca expor entidades JPA nos controllers.
 - `@Valid` e Bean Validation (`jakarta.validation.*`) em todos os DTOs de entrada.
-- Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404) e `DuplicidadeDocumentoException` (409).
+- Erros centralizados no `GlobalExceptionHandler` (`@RestControllerAdvice`) no padrão RFC 7807 (`ProblemDetail`). Exceções de negócio: `RegraNegocioException` (422), `RecursoNaoEncontradoException` (404), `DuplicidadeDocumentoException` (409) e `DecisaoConcorrenteException` (409).
 - Lógica de cálculo só na Strategy e no `RegraCalculoService`. Integração com IA só via `TextractService`/`GeminiExtractionService`.
-- Mudança de esquema = **nova** migração Flyway (`V12__...`). Nunca editar migrações já aplicadas.
+- Mudança de esquema = **nova** migração Flyway (`V13__...`). Nunca editar migrações já aplicadas.
 
 ### Front-end
 - Standalone components, Signals/RxJS e Tailwind.
 - Interfaces TypeScript em `core/models` espelhando exatamente os DTOs do Spring Boot.
 - Rotas protegidas por `alunoGuard`/`coordenadorGuard` (e `/trocar-senha` pelo `trocaSenhaGuard`). O token é anexado pelo `authInterceptor`, e os erros são tratados pelo `errorInterceptor` + `NotificationService` (toasts). Expiração de sessão (timer do `exp` ou 401) só pelo `SessaoService`, iniciado no `AppComponent`. O container `<app-toast />` fica só no `AppComponent`, para os toasts aparecerem também nas telas de login. Erros de `/auth/login` não geram toast: o formulário mostra a mensagem inline. Não confundir com `NotificacoesAlunoService`, que cuida das notificações do RF14.
+- Toast de erro: `SILENCIAR_TOAST_ERRO` cala todos os erros da requisição, e a tela passa a exibi-los. `CODIGOS_TRATADOS_PELA_TELA` cala só os `codigo`s listados e mantém os demais com toast (usado em `TriagemService.decidir`). Nos dois casos, 401 e o 403 de troca de senha seguem tratados pelo interceptor.
 - Gráficos só pelo `<app-grafico>` (`shared/components/grafico`), que usa o Chart.js direto: registra apenas os controladores de barras e rosca, roda fora da zona do Angular, destrói o gráfico ao sair e lista os valores em `sr-only` para leitores de tela. **Não usar o ng2-charts**: a versão compatível com o Angular 17 (6.x) exige o `@angular/cdk` e o `lodash-es`. Cores em `shared/utils/cores-graficos.ts` e rótulos de eixo em `shared/utils/eixo.util.ts`.
 - URL de iframe (`SafeResourceUrl`) sempre por `computed` derivado do signal da URL, nunca por método chamado no template: `bypassSecurityTrustResourceUrl` gera um objeto novo a cada detecção de mudanças, e o iframe recarrega a cada tecla (ou a cada polling do sino), passando a usar a presignedUrl vencida depois de 300 s. É o padrão do `documentoUrlSeguro` no split-screen e no histórico do aluno e do `urlExpandidaSegura`.
 - Parâmetros de abertura de PDF: a URL do comprovante passa por `urlVisualizacaoDocumento(url, modo)` (`shared/utils/documento-url.util.ts`) dentro do mesmo `computed`, antes do `bypassSecurityTrustResourceUrl`.
@@ -330,15 +337,16 @@ Fluxo **síncrono**, dentro da própria requisição de envio (`CertificadoServi
 - A rolagem do mouse não altera campo numérico: o `BloqueioRolagemCampoNumericoService`, iniciado no `AppComponent`, tem um listener passivo de `wheel` no `document` que tira o foco do `input[type=number]` focado antes de o navegador aplicar o passo. A página continua rolando, e as setas do teclado continuam funcionando. Vale para qualquer campo numérico novo, sem diretiva.
 
 ### Testes
-- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 502 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
+- Back-end: JUnit 5, Mockito, AssertJ, Spring Boot Test (MockMvc) e Spring Security Test. Suíte atual sem os LiveTests (`./mvnw test -Dtest='!*LiveTest'`): 513 testes, todos passando. A suíte precisa do PostgreSQL do `docker-compose.yml` rodando.
 - **Banco exclusivo de testes:** a suíte usa `atividades_complementares_test`, no mesmo container, host, porta e usuário do banco de desenvolvimento, que nunca é tocado pelos testes. O nome vem de `TEST_DB_NAME` (variável própria, para um `DB_NAME` exportado não levar os testes ao banco de dev); `DB_HOST`, `DB_PORT`, `DB_USERNAME` e `DB_PASSWORD` valem para os dois.
   - As classes usam `@ActiveProfiles({"dev", "test"})`: o último perfil prevalece, então o datasource do `application-test.yml` sobrescreve o do dev. Manter o `test` por último.
   - Ambiente novo (volume vazio): o `docker-compose.yml` monta `docker/postgres/init` em `/docker-entrypoint-initdb.d`, e o `01-criar-banco-de-testes.sql` cria o banco. Volume já existente (o init não roda de novo): criar uma vez com `docker exec atividades-complementares-db psql -U atividades_user -d postgres -c "CREATE DATABASE atividades_complementares_test"`. O Flyway aplica as migrações no banco de testes na primeira execução.
   - **Trava:** o `BancoDeTestesGuard` (`EnvironmentPostProcessor` só do código de teste, registrado em `src/test/resources/META-INF/spring.factories`) lê `spring.datasource.url` antes de criar o DataSource e de rodar o Flyway e derruba o contexto com `IllegalStateException` se o nome do banco não terminar em `_test`. Não fica no classpath da aplicação, então dev e prod não mudam.
   - Testes não podem depender de dados do banco de dev: o banco de testes só tem o que as migrações e os próprios testes criam.
+- Concorrência (`DecisaoConcorrenteIntegrationTest`): sem `@Transactional` na classe, com duas threads presas numa `CyclicBarrier` no spy de `usuarioRepository.findByEmail`, para as duas passarem pela checagem de status antes de uma gravar. Em spy de repositório do Spring Data, `callRealMethod()` não funciona: use a resposta padrão do spy (`mockingDetails(...).getMockCreationSettings().getDefaultAnswer()`), que delega ao repositório real.
 - Testes `*LiveTest` chamam AWS/Gemini reais e só rodam com credenciais (`@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY")`). Não remover essa condição.
 - Fixtures de certificados reais em `src/test/resources/fixtures`.
-- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 307 testes, todos passando.
+- Front-end: Jasmine/Karma (`npx ng test --watch=false --browsers=ChromeHeadless`). Suíte atual: 317 testes, todos passando.
 - Todo endpoint ou regra de cálculo novo deve vir com testes unitários e, quando houver endpoint, teste de integração.
 
 ### Protocolo de trabalho
