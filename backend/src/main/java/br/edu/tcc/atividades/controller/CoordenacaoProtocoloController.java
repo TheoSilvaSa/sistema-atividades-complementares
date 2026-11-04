@@ -39,7 +39,7 @@ public class CoordenacaoProtocoloController {
             @RequestParam(required = false) List<StatusProtocolo> status,
             @RequestParam(required = false) Long categoriaId,
             @RequestParam(required = false) String termoBusca,
-            @PageableDefault(size = 20, sort = "dataEnvio") Pageable pageable) {
+            @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(protocoloTriagemService.listarTriagem(status, categoriaId, termoBusca, pageable));
     }
 
