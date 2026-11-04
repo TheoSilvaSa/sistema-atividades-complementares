@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.dto.response.AlunoResumoResponse;
@@ -51,6 +53,20 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     @Query("update Usuario u set u.ativo = true "
         + "where u.id = :id and u.role = br.edu.tcc.atividades.domain.enums.Role.ROLE_ALUNO and u.ativo = false")
     int reativarAluno(@Param("id") Long id);
+
+    /**
+     * Serializa as aprovações do mesmo aluno até o commit. FOR NO KEY UPDATE não conflita com o FOR KEY SHARE da
+     * verificação de chave estrangeira: envio de certificado, notificação e logs do aluno não ficam esperando, e a
+     * rejeição concorrente não forma deadlock com a aprovação. Com FOR UPDATE, os dois problemas apareceriam.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(value = "select id from usuario where id = :id for no key update", nativeQuery = true)
+    Long travarParaDecisao(@Param("id") Long id);
+
+    /** Vale até o fim da transação (o terceiro argumento). O hint de timeout do JPA é ignorado no PostgreSQL. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(value = "select set_config('lock_timeout', '5000ms', true)", nativeQuery = true)
+    String limitarEsperaDeLock();
 
     boolean existsByEmail(String email);
 

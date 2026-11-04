@@ -1,6 +1,8 @@
 spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:atividades_complementares_test}
+    hikari:
+      minimum-idle: 1
 
 app:
   jwt:

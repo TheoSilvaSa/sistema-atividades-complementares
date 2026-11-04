@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -43,6 +44,7 @@ import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
 import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
 import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
 import br.edu.tcc.atividades.exception.DecisaoConcorrenteException;
+import br.edu.tcc.atividades.exception.DecisaoEmAndamentoException;
 import br.edu.tcc.atividades.exception.ProtocoloFinalizadoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
@@ -175,6 +177,62 @@ class ProtocoloTriagemServiceTest {
             .hasMessage("Este certificado acabou de ser decidido por outro coordenador. Recarregue a página.");
 
         verifyNoInteractions(auditoriaService, notificacaoService, eventPublisher);
+    }
+
+    @Test
+    void decidir_aprovar_deveTravarOAlunoAntesDoCalculoEDaGravacao() {
+        Protocolo protocolo = prepararDecisao();
+        when(regraCalculoService.calcular(any(), any(), any())).thenReturn(new SugestaoAproveitamentoResponse(
+            BigDecimal.TEN, StatusPreliminarSugestao.SUGERIDO_APROVADO, BigDecimal.TEN, BigDecimal.TEN));
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, null), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        InOrder ordem = inOrder(usuarioRepository, regraCalculoService, protocoloRepository);
+        ordem.verify(usuarioRepository).travarParaDecisao(protocolo.getAluno().getId());
+        ordem.verify(regraCalculoService).calcular(any(), any(), any());
+        ordem.verify(protocoloRepository).saveAndFlush(protocolo);
+    }
+
+    @Test
+    void decidir_aprovar_quandoOLockEstoura_deveRecusarSemCalcularNemGravar() {
+        prepararDecisao();
+        when(usuarioRepository.travarParaDecisao(any())).thenThrow(new PessimisticLockingFailureException("lock timeout"));
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, null);
+        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
+
+        assertThatThrownBy(() -> protocoloTriagemService.decidir(PROTOCOLO_ID, request, "coordenador@teste.com", httpRequest))
+            .isInstanceOf(DecisaoEmAndamentoException.class)
+            .hasMessage("Outra decisão deste aluno está em andamento. Tente novamente em instantes.");
+
+        verifyNoInteractions(regraCalculoService, auditoriaService, notificacaoService, eventPublisher);
+        verify(protocoloRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void decidir_aprovar_quandoOLimiteEstouraNaGravacao_deveRecusarSemLogNotificacaoNemEvento() {
+        prepararDecisao();
+        when(regraCalculoService.calcular(any(), any(), any())).thenReturn(new SugestaoAproveitamentoResponse(
+            BigDecimal.TEN, StatusPreliminarSugestao.SUGERIDO_APROVADO, BigDecimal.TEN, BigDecimal.TEN));
+        when(protocoloRepository.saveAndFlush(any())).thenThrow(new PessimisticLockingFailureException("lock timeout"));
+        DecisaoAuditoriaRequest request = new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, null);
+        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
+
+        assertThatThrownBy(() -> protocoloTriagemService.decidir(PROTOCOLO_ID, request, "coordenador@teste.com", httpRequest))
+            .isInstanceOf(DecisaoEmAndamentoException.class);
+
+        verifyNoInteractions(auditoriaService, notificacaoService, eventPublisher);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AcaoAuditoria.class, names = {"REJEITAR", "CANCELAR"})
+    void decidir_semAlterarOSaldo_naoDeveTravarOAluno(AcaoAuditoria acao) {
+        prepararDecisao();
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(acao, null, null, "Parecer"), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        verify(usuarioRepository, never()).travarParaDecisao(any());
     }
 
     @Test
