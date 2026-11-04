@@ -20,6 +20,8 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -85,4 +87,9 @@ public class Protocolo {
     @UpdateTimestamp
     @Column(name = "data_atualizacao", nullable = false)
     private Instant dataAtualizacao;
+
+    @Version
+    @Setter(AccessLevel.NONE)
+    @Column(nullable = false)
+    private Long versao;
 }

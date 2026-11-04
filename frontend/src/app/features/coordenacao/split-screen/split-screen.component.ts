@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -7,9 +8,10 @@ import { Subscription } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { ExtratoService, FormatoExtrato } from '../../../core/services/extrato.service';
-import { TriagemService } from '../../../core/services/triagem.service';
+import { CODIGOS_PROTOCOLO_JA_DECIDIDO, TriagemService } from '../../../core/services/triagem.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
+import { ProblemDetail } from '../../../core/models/problem-detail';
 import {
   AcaoAuditoria,
   ModoCalculoCategoria,
@@ -194,11 +196,26 @@ const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a jan
                 placeholder="Explique o motivo da decisão, se necessário"
               ></textarea>
 
+              @if (avisoDecisao(); as aviso) {
+                <div role="alert" data-testid="aviso-decisao" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+                  <p>{{ aviso }}</p>
+                  <button
+                    type="button"
+                    data-testid="recarregar-protocolo"
+                    class="mt-2 rounded-lg border border-amber-600 px-3 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:cursor-wait disabled:opacity-60"
+                    [disabled]="carregando()"
+                    (click)="recarregar()"
+                  >
+                    {{ carregando() ? 'Recarregando...' : 'Recarregar' }}
+                  </button>
+                </div>
+              }
+
               <div class="flex gap-2">
                 <button
                   type="button"
                   class="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                  [disabled]="processando()"
+                  [disabled]="processando() || avisoDecisao() !== null"
                   (click)="decidir(acao.APROVAR)"
                 >
                   Aprovar
@@ -206,7 +223,7 @@ const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a jan
                 <button
                   type="button"
                   class="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                  [disabled]="processando()"
+                  [disabled]="processando() || avisoDecisao() !== null"
                   (click)="decidir(acao.REJEITAR)"
                 >
                   Rejeitar
@@ -214,7 +231,7 @@ const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a jan
                 <button
                   type="button"
                   class="flex-1 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
-                  [disabled]="processando()"
+                  [disabled]="processando() || avisoDecisao() !== null"
                   (click)="decidir(acao.CANCELAR)"
                 >
                   Cancelar
@@ -270,6 +287,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
   protected readonly carregando = signal(true);
   protected readonly simulando = signal(false);
   protected readonly processando = signal(false);
+  protected readonly avisoDecisao = signal<string | null>(null);
   protected readonly sugestao = signal<SugestaoAproveitamentoResponse | null>(null);
   protected readonly baixandoExtrato = signal<FormatoExtrato | null>(null);
   protected readonly documentoExpandido = signal(false);
@@ -334,6 +352,16 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
       this.preencherCargaHorariaTabeladaSeAplicavel(this.categoriaSelecionada);
     });
 
+    this.carregarProtocolo();
+  }
+
+  /** Depois da recusa, mostra o protocolo como o outro coordenador o deixou. Se a busca falhar, o aviso fica para nova tentativa. */
+  protected recarregar(): void {
+    this.carregando.set(true);
+    this.carregarProtocolo();
+  }
+
+  private carregarProtocolo(): void {
     this.triagemService.splitScreen(this.protocoloId).subscribe({
       next: (dados) => {
         this.dados.set(dados);
@@ -341,6 +369,9 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
         this.categoriaSelecionada = dados.categoriaId;
         this.cargaHorariaEditavel = dados.cargaHorariaDetectada;
         this.preencherCargaHorariaTabeladaSeAplicavel(dados.categoriaId);
+        this.avisoDecisao.set(null);
+        this.sugestao.set(null);
+        this.justificativa = '';
         this.carregando.set(false);
       },
       error: () => this.carregando.set(false),
@@ -464,7 +495,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
             this.resetarParaValoresOriginais();
             this.router.navigate(['/coordenacao/triagem']);
           },
-          error: () => this.processando.set(false),
+          error: (erro: HttpErrorResponse) => this.aoFalharDecisao(erro),
         });
       return;
     }
@@ -489,8 +520,16 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
           this.notification.sucesso('Decisão registrada com sucesso.');
           this.router.navigate(['/coordenacao/triagem']);
         },
-        error: () => this.processando.set(false),
+        error: (erro: HttpErrorResponse) => this.aoFalharDecisao(erro),
       });
+  }
+
+  private aoFalharDecisao(erro: HttpErrorResponse): void {
+    this.processando.set(false);
+    const problema = erro.error as ProblemDetail | null;
+    if (problema?.codigo && CODIGOS_PROTOCOLO_JA_DECIDIDO.includes(problema.codigo)) {
+      this.avisoDecisao.set(problema.detail ?? 'Este certificado já foi decidido. Recarregue a página.');
+    }
   }
 
   voltar(): void {

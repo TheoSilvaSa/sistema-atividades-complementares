@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -6,6 +7,7 @@ import { Subject, of, throwError } from 'rxjs';
 
 import { SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
 import { MotivoRevisao, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
+import { CODIGO_DECISAO_CONCORRENTE, CODIGO_PROTOCOLO_JA_FINALIZADO } from '../../../core/models/problem-detail';
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { ExtratoService } from '../../../core/services/extrato.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -43,7 +45,7 @@ describe('SplitScreenComponent', () => {
   let triagemService: jasmine.SpyObj<TriagemService>;
 
   beforeEach(() => {
-    triagemService = jasmine.createSpyObj<TriagemService>('TriagemService', ['splitScreen', 'renovarUrlDocumento', 'simularRecalculo']);
+    triagemService = jasmine.createSpyObj<TriagemService>('TriagemService', ['splitScreen', 'renovarUrlDocumento', 'simularRecalculo', 'decidir']);
     const categoriaService = jasmine.createSpyObj<CategoriaService>('CategoriaService', ['listarAtivas']);
     categoriaService.listarAtivas.and.returnValue(of([]));
     extratoService = jasmine.createSpyObj<ExtratoService>('ExtratoService', ['baixarExtratoDoAluno', 'baixarExtratoDoAlunoCsv']);
@@ -150,6 +152,98 @@ describe('SplitScreenComponent', () => {
     fixture.detectChanges();
     expect(saldo()).toContain('Sem limite');
     expect(saldo()).not.toContain('null');
+  });
+
+  describe('recusa da decisão', () => {
+    const MENSAGEM_CONCORRENCIA = 'Este certificado acabou de ser decidido por outro coordenador. Recarregue a página.';
+    const MENSAGEM_FINALIZADO = 'Protocolo já finalizado não permite novas decisões.';
+
+    function recusa(status: number, detail: string, codigo?: string): HttpErrorResponse {
+      return new HttpErrorResponse({ status, error: { status, detail, codigo } });
+    }
+
+    function botaoDecisao(texto: string): HTMLButtonElement {
+      return Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>).find(
+        (b) => b.textContent?.trim() === texto,
+      )!;
+    }
+
+    function clicarDecisao(texto: string): void {
+      botaoDecisao(texto).click();
+      fixture.detectChanges();
+    }
+
+    function aviso(): HTMLElement | null {
+      return elemento('[data-testid="aviso-decisao"]');
+    }
+
+    function clicarRecarregar(): void {
+      elemento<HTMLButtonElement>('[data-testid="recarregar-protocolo"]')!.click();
+      fixture.detectChanges();
+    }
+
+    [
+      { caso: 'decisão concorrente (409)', erro: recusa(409, MENSAGEM_CONCORRENCIA, CODIGO_DECISAO_CONCORRENTE), mensagem: MENSAGEM_CONCORRENCIA },
+      { caso: 'protocolo já finalizado (422)', erro: recusa(422, MENSAGEM_FINALIZADO, CODIGO_PROTOCOLO_JA_FINALIZADO), mensagem: MENSAGEM_FINALIZADO },
+    ].forEach(({ caso, erro, mensagem }) => {
+      it(`mostra o aviso e bloqueia os botões em ${caso}, sem sair da tela`, () => {
+        triagemService.decidir.and.returnValue(throwError(() => erro));
+
+        clicarDecisao('Aprovar');
+
+        expect(aviso()!.getAttribute('role')).toBe('alert');
+        expect(aviso()!.textContent).toContain(mensagem);
+        expect(botaoDecisao('Aprovar').disabled).toBeTrue();
+        expect(botaoDecisao('Rejeitar').disabled).toBeTrue();
+        expect(botaoDecisao('Cancelar').disabled).toBeTrue();
+        expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
+        expect(TestBed.inject(NotificationService).erro).not.toHaveBeenCalled();
+      });
+    });
+
+    it('mostra o mesmo aviso quando a recusa vem do Cancelar', () => {
+      triagemService.decidir.and.returnValue(throwError(() => recusa(422, MENSAGEM_FINALIZADO, CODIGO_PROTOCOLO_JA_FINALIZADO)));
+
+      clicarDecisao('Cancelar');
+
+      expect(aviso()!.textContent).toContain(MENSAGEM_FINALIZADO);
+    });
+
+    it('não mostra o aviso em outros erros e libera os botões', () => {
+      triagemService.decidir.and.returnValue(throwError(() => recusa(500, 'Erro interno inesperado.')));
+
+      clicarDecisao('Aprovar');
+
+      expect(aviso()).toBeNull();
+      expect(botaoDecisao('Aprovar').disabled).toBeFalse();
+    });
+
+    it('ao recarregar, mostra o protocolo como ficou e tira o aviso', () => {
+      triagemService.decidir.and.returnValue(throwError(() => recusa(409, MENSAGEM_CONCORRENCIA, CODIGO_DECISAO_CONCORRENTE)));
+      clicarDecisao('Aprovar');
+      triagemService.splitScreen.and.returnValue(
+        of({ ...DADOS, status: StatusProtocolo.REJEITADO, avaliadoPorNome: 'Outra Coordenação', cargaHorariaAproveitada: 0 }),
+      );
+
+      clicarRecarregar();
+
+      expect(triagemService.splitScreen).toHaveBeenCalledTimes(2);
+      expect(aviso()).toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('Protocolo finalizado');
+      expect(fixture.nativeElement.textContent).toContain('Outra Coordenação');
+      expect(botaoDecisao('Aprovar')).toBeUndefined();
+    });
+
+    it('mantém o aviso se a recarga falhar, permitindo tentar de novo', () => {
+      triagemService.decidir.and.returnValue(throwError(() => recusa(409, MENSAGEM_CONCORRENCIA, CODIGO_DECISAO_CONCORRENTE)));
+      clicarDecisao('Aprovar');
+      triagemService.splitScreen.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      clicarRecarregar();
+
+      expect(aviso()).not.toBeNull();
+      expect(elemento<HTMLButtonElement>('[data-testid="recarregar-protocolo"]')!.disabled).toBeFalse();
+    });
   });
 
   describe('nome do aluno', () => {
