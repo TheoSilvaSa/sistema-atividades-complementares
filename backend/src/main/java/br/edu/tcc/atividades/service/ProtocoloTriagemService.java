@@ -139,7 +139,7 @@ public class ProtocoloTriagemService {
             : protocolo.getCargaHorariaDeclarada();
 
         SugestaoAproveitamentoResponse sugestao = acao == AcaoAuditoria.APROVAR
-            ? regraCalculoService.calcular(protocolo.getAluno().getId(), categoriaFinal.getId(), cargaFinal)
+            ? calcularComSaldoTravado(protocolo.getAluno().getId(), categoriaFinal.getId(), cargaFinal)
             : null;
 
         protocolo.setCategoria(categoriaFinal);
@@ -165,6 +165,15 @@ public class ProtocoloTriagemService {
         }
 
         return ProtocoloMapper.toResponse(protocolo);
+    }
+
+    /**
+     * A versão protege um protocolo, não o saldo do aluno: sem o lock, aprovações simultâneas de protocolos diferentes
+     * leriam o mesmo saldo. Em READ COMMITTED, as somas do cálculo já enxergam a aprovação que liberou o lock.
+     */
+    private SugestaoAproveitamentoResponse calcularComSaldoTravado(Long alunoId, Long categoriaId, Integer carga) {
+        usuarioRepository.travarParaDecisao(alunoId);
+        return regraCalculoService.calcular(alunoId, categoriaId, carga);
     }
 
     /** O flush explícito garante o conflito de versão aqui, antes de qualquer log, notificação ou evento. */

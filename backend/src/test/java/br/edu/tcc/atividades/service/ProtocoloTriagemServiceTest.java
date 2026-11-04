@@ -178,6 +178,32 @@ class ProtocoloTriagemServiceTest {
     }
 
     @Test
+    void decidir_aprovar_deveTravarOAlunoAntesDoCalculoEDaGravacao() {
+        Protocolo protocolo = prepararDecisao();
+        when(regraCalculoService.calcular(any(), any(), any())).thenReturn(new SugestaoAproveitamentoResponse(
+            BigDecimal.TEN, StatusPreliminarSugestao.SUGERIDO_APROVADO, BigDecimal.TEN, BigDecimal.TEN));
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(AcaoAuditoria.APROVAR, null, null, null), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        InOrder ordem = inOrder(usuarioRepository, regraCalculoService, protocoloRepository);
+        ordem.verify(usuarioRepository).travarParaDecisao(protocolo.getAluno().getId());
+        ordem.verify(regraCalculoService).calcular(any(), any(), any());
+        ordem.verify(protocoloRepository).saveAndFlush(protocolo);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AcaoAuditoria.class, names = {"REJEITAR", "CANCELAR"})
+    void decidir_semAlterarOSaldo_naoDeveTravarOAluno(AcaoAuditoria acao) {
+        prepararDecisao();
+
+        protocoloTriagemService.decidir(PROTOCOLO_ID,
+            new DecisaoAuditoriaRequest(acao, null, null, "Parecer"), "coordenador@teste.com", mock(HttpServletRequest.class));
+
+        verify(usuarioRepository, never()).travarParaDecisao(any());
+    }
+
+    @Test
     void decidir_aprovar_deveGravarOProtocoloAntesDoEventoDoLogEDaNotificacao() {
         Protocolo protocolo = prepararDecisao();
         when(regraCalculoService.calcular(any(), any(), any())).thenReturn(new SugestaoAproveitamentoResponse(
