@@ -15,11 +15,13 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
@@ -27,6 +29,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
@@ -52,6 +55,8 @@ class ProtocoloTriagemServiceTest {
 
     private static final Long PROTOCOLO_ID = 1L;
     private static final Long DOCUMENTO_ID = 5L;
+    private static final Sort ORDEM_FILA = Sort.by("dataEnvio");
+    private static final Sort ORDEM_HISTORICO = Sort.by(Sort.Direction.DESC, "dataAtualizacao", "id");
 
     private ProtocoloRepository protocoloRepository;
     private AuditoriaService auditoriaService;
@@ -264,7 +269,7 @@ class ProtocoloTriagemServiceTest {
         protocoloTriagemService.listarTriagem(null, null, null, pageable);
 
         verify(protocoloRepository).buscarPorFiltros(
-            eq(List.of(StatusProtocolo.AGUARDANDO_AUDITORIA)), isNull(), isNull(), eq(pageable));
+            eq(List.of(StatusProtocolo.AGUARDANDO_AUDITORIA)), isNull(), isNull(), eq(PageRequest.of(0, 10, ORDEM_FILA)));
     }
 
     @Test
@@ -276,7 +281,7 @@ class ProtocoloTriagemServiceTest {
 
         protocoloTriagemService.listarTriagem(statusFiltro, 5L, "  joão  ", pageable);
 
-        verify(protocoloRepository).buscarPorFiltros(eq(statusFiltro), eq(5L), eq("joão"), eq(pageable));
+        verify(protocoloRepository).buscarPorFiltros(eq(statusFiltro), eq(5L), eq("joão"), eq(PageRequest.of(0, 10, ORDEM_FILA)));
     }
 
     @Test
@@ -287,7 +292,57 @@ class ProtocoloTriagemServiceTest {
 
         protocoloTriagemService.listarTriagem(null, null, "   ", pageable);
 
-        verify(protocoloRepository).buscarPorFiltros(any(), isNull(), isNull(), eq(pageable));
+        verify(protocoloRepository).buscarPorFiltros(any(), isNull(), isNull(), eq(PageRequest.of(0, 10, ORDEM_FILA)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("filtrosSomenteFinalizados")
+    void listarTriagem_deveOrdenarPelaDecisaoMaisRecenteQuandoOFiltroSoTemFinalizados(List<StatusProtocolo> status) {
+        assertThat(ordemUsadaNaConsulta(status, PageRequest.of(0, 10))).isEqualTo(ORDEM_HISTORICO);
+    }
+
+    @ParameterizedTest
+    @MethodSource("filtrosComProtocoloNaFila")
+    void listarTriagem_deveManterAOrdemDeFilaQuandoOFiltroTemProtocoloNaoFinalizado(List<StatusProtocolo> status) {
+        assertThat(ordemUsadaNaConsulta(status, PageRequest.of(0, 10))).isEqualTo(ORDEM_FILA);
+    }
+
+    @Test
+    void listarTriagem_deveIgnorarOSortDoClienteEPreservarPaginaETamanho() {
+        Pageable comSortDoCliente = PageRequest.of(3, 7, Sort.by("aluno.senhaHash"));
+        when(protocoloRepository.buscarPorFiltros(any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(List.of()));
+
+        protocoloTriagemService.listarTriagem(List.of(StatusProtocolo.APROVADO), null, null, comSortDoCliente);
+        protocoloTriagemService.listarTriagem(List.of(StatusProtocolo.AGUARDANDO_AUDITORIA), null, null, comSortDoCliente);
+
+        verify(protocoloRepository).buscarPorFiltros(any(), isNull(), isNull(), eq(PageRequest.of(3, 7, ORDEM_HISTORICO)));
+        verify(protocoloRepository).buscarPorFiltros(any(), isNull(), isNull(), eq(PageRequest.of(3, 7, ORDEM_FILA)));
+    }
+
+    private static Stream<List<StatusProtocolo>> filtrosSomenteFinalizados() {
+        return Stream.of(
+            List.of(StatusProtocolo.APROVADO, StatusProtocolo.REJEITADO),
+            List.of(StatusProtocolo.APROVADO),
+            List.of(StatusProtocolo.REJEITADO));
+    }
+
+    private static Stream<List<StatusProtocolo>> filtrosComProtocoloNaFila() {
+        return Stream.of(
+            List.of(StatusProtocolo.AGUARDANDO_AUDITORIA),
+            List.of(StatusProtocolo.REVISAO_NECESSARIA),
+            List.of(StatusProtocolo.APROVADO, StatusProtocolo.AGUARDANDO_AUDITORIA));
+    }
+
+    private Sort ordemUsadaNaConsulta(List<StatusProtocolo> status, Pageable pageable) {
+        when(protocoloRepository.buscarPorFiltros(any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(List.of()));
+
+        protocoloTriagemService.listarTriagem(status, null, null, pageable);
+
+        ArgumentCaptor<Pageable> usado = ArgumentCaptor.forClass(Pageable.class);
+        verify(protocoloRepository).buscarPorFiltros(any(), any(), any(), usado.capture());
+        return usado.getValue().getSort();
     }
 
     @Test

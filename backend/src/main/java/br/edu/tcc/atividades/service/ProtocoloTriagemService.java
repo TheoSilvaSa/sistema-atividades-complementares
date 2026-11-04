@@ -1,12 +1,16 @@
 package br.edu.tcc.atividades.service;
 
 import java.math.BigDecimal;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -38,6 +42,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ProtocoloTriagemService {
 
+    private static final Set<StatusProtocolo> STATUS_FINALIZADOS = EnumSet.of(StatusProtocolo.APROVADO, StatusProtocolo.REJEITADO);
+    private static final Sort ORDEM_FILA = Sort.by("dataEnvio");
+    private static final Sort ORDEM_HISTORICO = Sort.by(Sort.Direction.DESC, "dataAtualizacao", "id");
+
     private final ProtocoloRepository protocoloRepository;
     private final DocumentoRepository documentoRepository;
     private final UsuarioRepository usuarioRepository;
@@ -56,7 +64,10 @@ public class ProtocoloTriagemService {
             : status;
         String termoFiltro = StringUtils.hasText(termoBusca) ? termoBusca.trim() : null;
 
-        Page<Protocolo> pagina = protocoloRepository.buscarPorFiltros(statusFiltro, categoriaId, termoFiltro, pageable);
+        Sort ordem = STATUS_FINALIZADOS.containsAll(statusFiltro) ? ORDEM_HISTORICO : ORDEM_FILA;
+        Pageable paginaOrdenada = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), ordem);
+
+        Page<Protocolo> pagina = protocoloRepository.buscarPorFiltros(statusFiltro, categoriaId, termoFiltro, paginaOrdenada);
 
         return pagina.map(this::mapToTriagemItem);
     }
