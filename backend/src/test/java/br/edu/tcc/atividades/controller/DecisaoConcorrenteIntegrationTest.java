@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -261,6 +263,30 @@ class DecisaoConcorrenteIntegrationTest {
         assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).hasSize(1);
         assertThat(logAuditoriaRepository.findByProtocoloIdOrderByTimestampDesc(protocolo.getId())).hasSize(1);
         assertArquivadoUmaVez();
+    }
+
+    @Test
+    void arquivamento_naoDeveAlterarADataDaDecisaoNemAVersao() throws Exception {
+        Timestamp antesDaDecisao = Timestamp.valueOf("2026-01-01 12:00:00");
+        jdbcTemplate.update("update protocolo set data_atualizacao = ? where id = ?", antesDaDecisao, protocolo.getId());
+        AtomicReference<Timestamp> gravadaNaDecisao = new AtomicReference<>();
+        when(s3Service.copiarParaProcessados(any(), any(), any(), any(), any())).thenAnswer(invocacao -> {
+            gravadaNaDecisao.set(dataAtualizacaoGravada());
+            return PATH_PROCESSADO;
+        });
+
+        assertThat(enviar(new Decisao(coordenadorA, AcaoAuditoria.APROVAR, null)).status()).isEqualTo(200);
+
+        assertThat(gravadaNaDecisao.get()).isAfter(antesDaDecisao);
+        assertThat(documentoRepository.findByProtocoloId(protocolo.getId())).get()
+            .extracting(Documento::getPath).isEqualTo(PATH_PROCESSADO);
+        assertThat(dataAtualizacaoGravada()).isEqualTo(gravadaNaDecisao.get());
+        assertThat(versaoGravada()).isEqualTo(1L);
+        assertArquivadoUmaVez();
+    }
+
+    private Timestamp dataAtualizacaoGravada() {
+        return jdbcTemplate.queryForObject("select data_atualizacao from protocolo where id = ?", Timestamp.class, protocolo.getId());
     }
 
     private List<Resposta> decidirAoMesmoTempo(Decisao primeira, Decisao segunda) throws Exception {
