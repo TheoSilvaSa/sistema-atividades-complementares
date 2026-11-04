@@ -31,6 +31,13 @@ public class GlobalExceptionHandler {
         return ProblemDetailFactory.criar(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    @ExceptionHandler(DecisaoConcorrenteException.class)
+    public ProblemDetail handleDecisaoConcorrente(DecisaoConcorrenteException ex) {
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.CONFLICT, ex.getMessage());
+        problemDetail.setProperty("codigo", DecisaoConcorrenteException.CODIGO);
+        return problemDetail;
+    }
+
     @ExceptionHandler(RegraNegocioException.class)
     public ProblemDetail handleRegraNegocio(RegraNegocioException ex) {
         return ProblemDetailFactory.criar(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());

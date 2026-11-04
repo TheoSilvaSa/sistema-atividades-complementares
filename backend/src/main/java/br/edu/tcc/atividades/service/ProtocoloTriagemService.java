@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -15,7 +16,6 @@ import br.edu.tcc.atividades.domain.entity.Documento;
 import br.edu.tcc.atividades.domain.entity.Protocolo;
 import br.edu.tcc.atividades.domain.entity.Usuario;
 import br.edu.tcc.atividades.domain.enums.AcaoAuditoria;
-import br.edu.tcc.atividades.domain.enums.StatusPreliminarSugestao;
 import br.edu.tcc.atividades.domain.enums.StatusProtocolo;
 import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
 import br.edu.tcc.atividades.dto.request.SimulacaoRecalculoRequest;
@@ -23,6 +23,7 @@ import br.edu.tcc.atividades.dto.response.ProtocoloResponse;
 import br.edu.tcc.atividades.dto.response.SplitScreenResponse;
 import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
 import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
+import br.edu.tcc.atividades.exception.DecisaoConcorrenteException;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
@@ -117,51 +118,50 @@ public class ProtocoloTriagemService {
             return ProtocoloMapper.toResponse(protocolo);
         }
 
-        Long categoriaFinalId = request.categoriaId() != null ? request.categoriaId() : protocolo.getCategoria().getId();
+        CategoriaAtividade categoriaFinal = request.categoriaId() != null
+            ? categoriaAtividadeRepository.findById(request.categoriaId())
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Categoria não encontrada: id=" + request.categoriaId()))
+            : protocolo.getCategoria();
         Integer cargaFinal = request.cargaHorariaDeclarada() != null
             ? request.cargaHorariaDeclarada()
             : protocolo.getCargaHorariaDeclarada();
 
-        if (request.categoriaId() != null) {
-            CategoriaAtividade novaCategoria = categoriaAtividadeRepository.findById(categoriaFinalId)
-                .orElseThrow(() -> new RecursoNaoEncontradoException("Categoria não encontrada: id=" + categoriaFinalId));
-            protocolo.setCategoria(novaCategoria);
-        }
-        if (request.cargaHorariaDeclarada() != null) {
-            protocolo.setCargaHorariaDeclarada(cargaFinal);
-        }
+        SugestaoAproveitamentoResponse sugestao = acao == AcaoAuditoria.APROVAR
+            ? regraCalculoService.calcular(protocolo.getAluno().getId(), categoriaFinal.getId(), cargaFinal)
+            : null;
 
-        StatusPreliminarSugestao statusPreliminar = null;
-        if (acao == AcaoAuditoria.APROVAR) {
-            SugestaoAproveitamentoResponse sugestao = regraCalculoService.calcular(
-                protocolo.getAluno().getId(), categoriaFinalId, cargaFinal);
-            protocolo.setCargaHorariaAproveitada(sugestao.horasAproveitaveisSugeridas());
-            protocolo.setStatus(StatusProtocolo.APROVADO);
-            statusPreliminar = sugestao.statusPreliminar();
-        } else {
-            protocolo.setCargaHorariaAproveitada(BigDecimal.ZERO);
-            protocolo.setStatus(StatusProtocolo.REJEITADO);
-        }
-
+        protocolo.setCategoria(categoriaFinal);
+        protocolo.setCargaHorariaDeclarada(cargaFinal);
+        protocolo.setCargaHorariaAproveitada(sugestao != null ? sugestao.horasAproveitaveisSugeridas() : BigDecimal.ZERO);
+        protocolo.setStatus(acao == AcaoAuditoria.APROVAR ? StatusProtocolo.APROVADO : StatusProtocolo.REJEITADO);
         protocolo.setJustificativaDecisao(request.justificativa());
         protocolo.setAvaliadoPor(coordenador);
+
+        gravarDecisao(protocolo);
 
         Documento documento = buscarDocumento(protocoloId);
         String extensao = s3Service.extrairExtensao(documento.getNomeArquivoOriginal());
         eventPublisher.publishEvent(new DocumentoDecididoEvent(documento.getId(), documento.getPath(),
             protocolo.getAluno().getId(), protocolo.getId(), documento.getHashSha256(), extensao));
 
-        protocoloRepository.save(protocolo);
-
         auditoriaService.registrar(coordenador, protocolo, acao, request.justificativa(), httpRequest);
 
         if (acao == AcaoAuditoria.APROVAR) {
-            notificacaoService.notificarAprovacao(protocolo, statusPreliminar);
+            notificacaoService.notificarAprovacao(protocolo, sugestao.statusPreliminar());
         } else {
             notificacaoService.notificarRejeicao(protocolo);
         }
 
         return ProtocoloMapper.toResponse(protocolo);
+    }
+
+    /** O flush explícito garante o conflito de versão aqui, antes de qualquer log, notificação ou evento. */
+    private void gravarDecisao(Protocolo protocolo) {
+        try {
+            protocoloRepository.saveAndFlush(protocolo);
+        } catch (OptimisticLockingFailureException ex) {
+            throw new DecisaoConcorrenteException(ex);
+        }
     }
 
     private Protocolo buscarProtocolo(Long id) {
