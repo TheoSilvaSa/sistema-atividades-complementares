@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -19,6 +23,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +41,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import br.edu.tcc.atividades.domain.entity.CategoriaAtividade;
@@ -52,6 +59,7 @@ import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
 import br.edu.tcc.atividades.repository.CursoRepository;
 import br.edu.tcc.atividades.repository.DocumentoRepository;
+import br.edu.tcc.atividades.repository.LogAuditoriaRepository;
 import br.edu.tcc.atividades.repository.NotificacaoRepository;
 import br.edu.tcc.atividades.repository.ProtocoloRepository;
 import br.edu.tcc.atividades.repository.UsuarioRepository;
@@ -93,6 +101,12 @@ class SaldoAlunoConcorrenteIntegrationTest {
 
     @Autowired
     private NotificacaoRepository notificacaoRepository;
+
+    @Autowired
+    private LogAuditoriaRepository logAuditoriaRepository;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
@@ -158,6 +172,36 @@ class SaldoAlunoConcorrenteIntegrationTest {
 
         assertThat(horasAprovadasDoAluno(aluno)).isEqualByComparingTo("10");
         assertUmaAprovacaoCheiaEOutraSemHoras(primeiro, segundo, "Você já completou a carga horária exigida");
+    }
+
+    @Test
+    void aprovacao_comLockPresoPorOutraTransacao_deveResponder409SemGravarNada() throws Exception {
+        Usuario aluno = salvarAluno(salvarCurso(200));
+        Protocolo protocolo = salvarProtocolo(aluno, salvarCategoria(100), 10);
+
+        MockHttpServletResponse resposta;
+        try (Connection detentor = dataSource.getConnection()) {
+            detentor.setAutoCommit(false);
+            try (Statement comando = detentor.createStatement()) {
+                comando.execute("select id from usuario where id = " + aluno.getId() + " for no key update");
+            }
+            resposta = decidir(protocolo, coordenadorA);
+            detentor.rollback();
+        }
+
+        assertThat(resposta.getStatus()).isEqualTo(409);
+        JsonNode corpo = objectMapper.readTree(resposta.getContentAsString(StandardCharsets.UTF_8));
+        assertThat(corpo.path("codigo").asText()).isEqualTo("DECISAO_EM_ANDAMENTO");
+        assertThat(corpo.path("detail").asText())
+            .isEqualTo("Outra decisão deste aluno está em andamento. Tente novamente em instantes.");
+        assertThat(jdbcTemplate.queryForObject("select status from protocolo where id = ?", String.class, protocolo.getId()))
+            .isEqualTo("AGUARDANDO_AUDITORIA");
+        assertThat(jdbcTemplate.queryForObject("select versao from protocolo where id = ?", Long.class, protocolo.getId())).isZero();
+        assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).isEmpty();
+        assertThat(logAuditoriaRepository.findByProtocoloIdOrderByTimestampDesc(protocolo.getId())).isEmpty();
+        verify(s3Service, never()).copiarParaProcessados(any(), any(), any(), any(), any());
+
+        assertThat(decidir(protocolo, coordenadorA).getStatus()).isEqualTo(200);
     }
 
     private void assertUmaAprovacaoCheiaEOutraSemHoras(Protocolo primeiro, Protocolo segundo, String mensagemSemHoras) {

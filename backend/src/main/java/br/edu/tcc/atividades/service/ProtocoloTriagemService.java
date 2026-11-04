@@ -7,6 +7,7 @@ import java.util.Set;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +29,7 @@ import br.edu.tcc.atividades.dto.response.SplitScreenResponse;
 import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
 import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
 import br.edu.tcc.atividades.exception.DecisaoConcorrenteException;
+import br.edu.tcc.atividades.exception.DecisaoEmAndamentoException;
 import br.edu.tcc.atividades.exception.ProtocoloFinalizadoException;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
@@ -172,16 +174,26 @@ public class ProtocoloTriagemService {
      * leriam o mesmo saldo. Em READ COMMITTED, as somas do cálculo já enxergam a aprovação que liberou o lock.
      */
     private SugestaoAproveitamentoResponse calcularComSaldoTravado(Long alunoId, Long categoriaId, Integer carga) {
-        usuarioRepository.travarParaDecisao(alunoId);
+        try {
+            usuarioRepository.limitarEsperaDeLock();
+            usuarioRepository.travarParaDecisao(alunoId);
+        } catch (PessimisticLockingFailureException ex) {
+            throw new DecisaoEmAndamentoException(ex);
+        }
         return regraCalculoService.calcular(alunoId, categoriaId, carga);
     }
 
-    /** O flush explícito garante o conflito de versão aqui, antes de qualquer log, notificação ou evento. */
+    /**
+     * O flush explícito garante o conflito de versão aqui, antes de qualquer log, notificação ou evento. Na aprovação,
+     * o limite de espera do lock também vale para este UPDATE.
+     */
     private void gravarDecisao(Protocolo protocolo) {
         try {
             protocoloRepository.saveAndFlush(protocolo);
         } catch (OptimisticLockingFailureException ex) {
             throw new DecisaoConcorrenteException(ex);
+        } catch (PessimisticLockingFailureException ex) {
+            throw new DecisaoEmAndamentoException(ex);
         }
     }
 

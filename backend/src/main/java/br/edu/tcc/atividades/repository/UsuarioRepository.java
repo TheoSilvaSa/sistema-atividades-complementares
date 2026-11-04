@@ -63,6 +63,11 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     @Query(value = "select id from usuario where id = :id for no key update", nativeQuery = true)
     Long travarParaDecisao(@Param("id") Long id);
 
+    /** Vale até o fim da transação (o terceiro argumento). O hint de timeout do JPA é ignorado no PostgreSQL. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(value = "select set_config('lock_timeout', '5000ms', true)", nativeQuery = true)
+    String limitarEsperaDeLock();
+
     boolean existsByEmail(String email);
 
     boolean existsByEmailIgnoreCase(String email);

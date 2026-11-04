@@ -38,6 +38,13 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    @ExceptionHandler(DecisaoEmAndamentoException.class)
+    public ProblemDetail handleDecisaoEmAndamento(DecisaoEmAndamentoException ex) {
+        ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.CONFLICT, ex.getMessage());
+        problemDetail.setProperty("codigo", DecisaoEmAndamentoException.CODIGO);
+        return problemDetail;
+    }
+
     @ExceptionHandler(ProtocoloFinalizadoException.class)
     public ProblemDetail handleProtocoloFinalizado(ProtocoloFinalizadoException ex) {
         ProblemDetail problemDetail = ProblemDetailFactory.criar(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
