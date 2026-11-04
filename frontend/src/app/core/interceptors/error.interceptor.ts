@@ -9,6 +9,9 @@ import { SessaoService } from '../services/sessao.service';
 /** Requisições em segundo plano (ex.: polling) não exibem toast de erro; a sessão expirada continua sendo tratada. */
 export const SILENCIAR_TOAST_ERRO = new HttpContextToken<boolean>(() => false);
 
+/** Códigos de ProblemDetail que a própria tela exibe: só eles deixam de gerar toast; os demais erros seguem o fluxo normal. */
+export const CODIGOS_TRATADOS_PELA_TELA = new HttpContextToken<readonly string[]>(() => []);
+
 export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const notification = inject(NotificationService);
   const sessaoService = inject(SessaoService);
@@ -20,7 +23,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
       sessaoService.exigirTrocaSenha();
     } else if (error.status === 401) {
       sessaoService.expirar(problem?.codigo);
-    } else if (!req.context.get(SILENCIAR_TOAST_ERRO)) {
+    } else if (!req.context.get(SILENCIAR_TOAST_ERRO) && !req.context.get(CODIGOS_TRATADOS_PELA_TELA).includes(problem?.codigo ?? '')) {
       if (problem?.errors && Object.keys(problem.errors).length > 0) {
         const detalhes = Object.values(problem.errors).join(' ');
         notification.erro(`${mensagemBase} ${detalhes}`.trim());

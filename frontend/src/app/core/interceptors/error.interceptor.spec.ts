@@ -14,7 +14,7 @@ import {
   MENSAGEM_SESSAO_INVALIDADA,
   SessaoService,
 } from '../services/sessao.service';
-import { SILENCIAR_TOAST_ERRO, errorInterceptor } from './error.interceptor';
+import { CODIGOS_TRATADOS_PELA_TELA, SILENCIAR_TOAST_ERRO, errorInterceptor } from './error.interceptor';
 
 describe('errorInterceptor', () => {
   let http: HttpClient;
@@ -136,6 +136,37 @@ describe('errorInterceptor', () => {
 
       expect(authService.logout).not.toHaveBeenCalled();
       expect(notification.erro).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('com códigos tratados pela tela', () => {
+    const tratadosPelaTela = { context: new HttpContext().set(CODIGOS_TRATADOS_PELA_TELA, ['DECISAO_CONCORRENTE']) };
+
+    beforeEach(() => configurar(Role.ROLE_COORDENADOR));
+
+    it('não exibe toast para o código listado e repassa o erro à tela', () => {
+      let status: number | undefined;
+      http.post('/api/teste', {}, tratadosPelaTela).subscribe({ error: (erro) => (status = erro.status) });
+      httpTesting.expectOne('/api/teste').flush({ detail: 'Conflito', codigo: 'DECISAO_CONCORRENTE' }, { status: 409, statusText: '409' });
+
+      expect(status).toBe(409);
+      expect(notification.erro).not.toHaveBeenCalled();
+    });
+
+    it('mantém o toast em erro sem código ou com outro código', () => {
+      http.post('/api/sem-codigo', {}, tratadosPelaTela).subscribe({ error: () => undefined });
+      http.post('/api/outro-codigo', {}, tratadosPelaTela).subscribe({ error: () => undefined });
+      responder('/api/sem-codigo', 500, { detail: 'Falhou' });
+      httpTesting.expectOne('/api/outro-codigo').flush({ detail: 'Outro', codigo: 'OUTRO' }, { status: 422, statusText: '422' });
+
+      expect(notification.erro.calls.allArgs()).toEqual([['Falhou'], ['Outro']]);
+    });
+
+    it('continua encerrando a sessão em 401', () => {
+      http.post('/api/teste', {}, tratadosPelaTela).subscribe({ error: () => undefined });
+      responder('/api/teste', 401);
+
+      expect(authService.logout).toHaveBeenCalledTimes(1);
     });
   });
 

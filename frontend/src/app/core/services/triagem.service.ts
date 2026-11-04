@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { API_BASE_URL } from '../config/api.config';
-import { SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
+import { CODIGOS_TRATADOS_PELA_TELA, SILENCIAR_TOAST_ERRO } from '../interceptors/error.interceptor';
 import {
   DecisaoAuditoriaRequest,
   ProtocoloResponse,
@@ -14,6 +14,10 @@ import {
 } from '../models/dto';
 import { StatusProtocolo } from '../models/enums';
 import { Page } from '../models/page';
+import { CODIGO_DECISAO_CONCORRENTE, CODIGO_PROTOCOLO_JA_FINALIZADO } from '../models/problem-detail';
+
+/** Recusas de quem tentou decidir um protocolo que outro coordenador já decidiu. */
+export const CODIGOS_PROTOCOLO_JA_DECIDIDO: readonly string[] = [CODIGO_DECISAO_CONCORRENTE, CODIGO_PROTOCOLO_JA_FINALIZADO];
 
 @Injectable({ providedIn: 'root' })
 export class TriagemService {
@@ -53,8 +57,10 @@ export class TriagemService {
       .pipe(map((dados) => dados.presignedUrl));
   }
 
+  /** A recusa por decisão de outro coordenador é exibida pela tela de auditoria; os demais erros seguem com toast. */
   decidir(protocoloId: number, request: DecisaoAuditoriaRequest): Observable<ProtocoloResponse> {
-    return this.http.post<ProtocoloResponse>(`${this.baseUrl}/protocolos/${protocoloId}/decisao`, request);
+    const context = new HttpContext().set(CODIGOS_TRATADOS_PELA_TELA, CODIGOS_PROTOCOLO_JA_DECIDIDO);
+    return this.http.post<ProtocoloResponse>(`${this.baseUrl}/protocolos/${protocoloId}/decisao`, request, { context });
   }
 
   simularRecalculo(protocoloId: number, request: SimulacaoRecalculoRequest): Observable<SugestaoAproveitamentoResponse> {
