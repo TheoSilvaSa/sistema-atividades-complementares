@@ -255,6 +255,7 @@ class DecisaoConcorrenteIntegrationTest {
 
         assertThat(segunda.status()).isEqualTo(422);
         assertThat(segunda.corpo().path("detail").asText()).isEqualTo(MENSAGEM_JA_FINALIZADO);
+        assertThat(segunda.corpo().path("codigo").asText()).isEqualTo("PROTOCOLO_JA_FINALIZADO");
         assertThat(protocoloRepository.findById(protocolo.getId()).orElseThrow().getStatus()).isEqualTo(StatusProtocolo.APROVADO);
         assertThat(versaoGravada()).isEqualTo(1L);
         assertThat(notificacaoRepository.findByProtocoloId(protocolo.getId())).hasSize(1);

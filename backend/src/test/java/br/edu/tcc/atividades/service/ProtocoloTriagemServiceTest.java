@@ -40,6 +40,7 @@ import br.edu.tcc.atividades.dto.request.DecisaoAuditoriaRequest;
 import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
 import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
 import br.edu.tcc.atividades.exception.DecisaoConcorrenteException;
+import br.edu.tcc.atividades.exception.ProtocoloFinalizadoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
 import br.edu.tcc.atividades.repository.DocumentoRepository;
@@ -231,7 +232,7 @@ class ProtocoloTriagemServiceTest {
 
         assertThatThrownBy(() ->
             protocoloTriagemService.decidir(PROTOCOLO_ID, request, "coordenador@teste.com", httpRequest))
-            .isInstanceOf(RegraNegocioException.class)
+            .isInstanceOf(ProtocoloFinalizadoException.class)
             .hasMessage("Protocolo já finalizado não permite novas decisões.");
 
         verifyNoInteractions(usuarioRepository);
@@ -250,7 +251,7 @@ class ProtocoloTriagemServiceTest {
 
         assertThatThrownBy(() ->
             protocoloTriagemService.decidir(PROTOCOLO_ID, request, "coordenador@teste.com", httpRequest))
-            .isInstanceOf(RegraNegocioException.class)
+            .isInstanceOf(ProtocoloFinalizadoException.class)
             .hasMessage("Protocolo já finalizado não permite novas decisões.");
     }
 

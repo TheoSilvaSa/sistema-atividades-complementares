@@ -24,6 +24,7 @@ import br.edu.tcc.atividades.dto.response.SplitScreenResponse;
 import br.edu.tcc.atividades.dto.response.SugestaoAproveitamentoResponse;
 import br.edu.tcc.atividades.dto.response.TriagemItemResponse;
 import br.edu.tcc.atividades.exception.DecisaoConcorrenteException;
+import br.edu.tcc.atividades.exception.ProtocoloFinalizadoException;
 import br.edu.tcc.atividades.exception.RecursoNaoEncontradoException;
 import br.edu.tcc.atividades.exception.RegraNegocioException;
 import br.edu.tcc.atividades.repository.CategoriaAtividadeRepository;
@@ -101,7 +102,7 @@ public class ProtocoloTriagemService {
         Protocolo protocolo = buscarProtocolo(protocoloId);
 
         if (protocolo.getStatus() == StatusProtocolo.APROVADO || protocolo.getStatus() == StatusProtocolo.REJEITADO) {
-            throw new RegraNegocioException("Protocolo já finalizado não permite novas decisões.");
+            throw new ProtocoloFinalizadoException();
         }
 
         Usuario coordenador = usuarioRepository.findByEmail(emailCoordenador)
