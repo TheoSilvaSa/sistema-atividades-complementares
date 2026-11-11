@@ -145,6 +145,7 @@ export class UploadCertificadoComponent implements OnInit {
             this.progresso.set(Math.round((100 * event.loaded) / event.total));
           } else if (event.type === HttpEventType.Response) {
             this.enviando.set(false);
+            this.changeDetector.detectChanges();
             this.envioConcluido.set(true);
             this.notificacoesAluno.sincronizarContagem();
           }

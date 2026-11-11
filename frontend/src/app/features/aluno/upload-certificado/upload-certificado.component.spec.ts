@@ -136,7 +136,17 @@ describe('UploadCertificadoComponent', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
-  it('dá o foco a "Enviar outro certificado" ao concluir', () => {
+  it('dá o foco a "Enviar outro certificado" ao concluir, com o foco no botão Enviar ao iniciar', () => {
+    botaoEnviar().focus();
+    concluirEnvio();
+
+    expect(document.activeElement).toBe(elemento('[data-testid="botao-enviar-outro"]'));
+  });
+
+  it('dá o foco a "Enviar outro certificado" ao concluir, sem elemento focado ao iniciar', () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
     concluirEnvio();
 
     expect(document.activeElement).toBe(elemento('[data-testid="botao-enviar-outro"]'));
