@@ -187,4 +187,12 @@ describe('CategoriaSelectComponent', () => {
 
     expect(fixture.debugElement.query(By.css('input'))).toBeNull();
   });
+
+  it('focar() dá o foco ao botão sem abrir o dropdown', () => {
+    fixture.debugElement.query(By.directive(CategoriaSelectComponent)).componentInstance.focar();
+    fixture.detectChanges();
+
+    expect(document.activeElement).toBe(botao());
+    expect(fixture.debugElement.query(By.css('input'))).toBeNull();
+  });
 });

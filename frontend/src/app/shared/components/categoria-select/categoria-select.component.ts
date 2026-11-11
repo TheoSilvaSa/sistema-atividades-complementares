@@ -117,6 +117,10 @@ export class CategoriaSelectComponent implements ControlValueAccessor {
     this.disabled = isDisabled;
   }
 
+  focar(): void {
+    this.triggerRef?.nativeElement.focus();
+  }
+
   @HostListener('document:keydown.escape')
   protected aoPressionarEscape(): void {
     if (this.aberto) {

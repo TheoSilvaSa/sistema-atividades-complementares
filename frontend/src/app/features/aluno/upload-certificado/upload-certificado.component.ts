@@ -1,14 +1,15 @@
 import { HttpEventType } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { CertificadoService } from '../../../core/services/certificado.service';
 import { NotificacoesAlunoService } from '../../../core/services/notificacoes-aluno.service';
-import { NotificationService } from '../../../core/services/notification.service';
 import { CategoriaResponse } from '../../../core/models/dto';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
 import { OverlayCarregamentoComponent } from '../../../shared/components/overlay-carregamento/overlay-carregamento.component';
+import { EnvioConcluidoModalComponent } from './envio-concluido-modal.component';
 
 const TAMANHO_MAXIMO_BYTES = 5 * 1024 * 1024;
 const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -16,7 +17,7 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
 @Component({
   selector: 'app-upload-certificado',
   standalone: true,
-  imports: [FormsModule, CategoriaSelectComponent, OverlayCarregamentoComponent],
+  imports: [FormsModule, CategoriaSelectComponent, OverlayCarregamentoComponent, EnvioConcluidoModalComponent],
   template: `
     <div class="mx-auto max-w-xl">
       <h1 class="mb-1 text-xl font-semibold text-slate-800">Enviar Certificado</h1>
@@ -32,6 +33,7 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
 
         <label class="mb-1 block text-sm font-medium text-slate-700" for="arquivo">Arquivo do certificado</label>
         <input
+          #inputArquivo
           id="arquivo"
           type="file"
           accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
@@ -68,6 +70,10 @@ const TIPOS_PERMITIDOS = ['application/pdf', 'image/png', 'image/jpeg'];
     </div>
 
     <app-overlay-carregamento [aberto]="enviando()" [mensagem]="mensagemEnvio()" />
+
+    @if (envioConcluido()) {
+      <app-envio-concluido-modal (enviarOutro)="enviarOutro()" (verHistorico)="verHistorico()" />
+    }
   `,
 })
 export class UploadCertificadoComponent implements OnInit {
@@ -77,6 +83,7 @@ export class UploadCertificadoComponent implements OnInit {
   protected readonly erroArquivo = signal<string | null>(null);
   protected readonly progresso = signal<number | null>(null);
   protected readonly enviando = signal(false);
+  protected readonly envioConcluido = signal(false);
   protected readonly mensagemEnvio = computed(() => {
     const progresso = this.progresso() ?? 0;
     return progresso >= 100
@@ -84,10 +91,14 @@ export class UploadCertificadoComponent implements OnInit {
       : `Enviando arquivo... ${progresso}%`;
   });
 
+  @ViewChild('inputArquivo') private inputArquivoRef?: ElementRef<HTMLInputElement>;
+  @ViewChild(CategoriaSelectComponent) private categoriaSelect?: CategoriaSelectComponent;
+
   private readonly certificadoService = inject(CertificadoService);
-  private readonly notification = inject(NotificationService);
   private readonly notificacoesAluno = inject(NotificacoesAlunoService);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   ngOnInit(): void {
     this.certificadoService.listarCategoriasAtivas().subscribe((categorias) => this.categorias.set(categorias));
@@ -125,21 +136,40 @@ export class UploadCertificadoComponent implements OnInit {
     this.enviando.set(true);
     this.progresso.set(0);
 
-    this.certificadoService.enviar(arquivo, this.categoriaId).subscribe({
-      next: (event) => {
-        if (event.type === HttpEventType.UploadProgress && event.total) {
-          this.progresso.set(Math.round((100 * event.loaded) / event.total));
-        } else if (event.type === HttpEventType.Response) {
+    this.certificadoService
+      .enviar(arquivo, this.categoriaId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (event) => {
+          if (event.type === HttpEventType.UploadProgress && event.total) {
+            this.progresso.set(Math.round((100 * event.loaded) / event.total));
+          } else if (event.type === HttpEventType.Response) {
+            this.enviando.set(false);
+            this.envioConcluido.set(true);
+            this.notificacoesAluno.sincronizarContagem();
+          }
+        },
+        error: () => {
           this.enviando.set(false);
-          this.notificacoesAluno.sincronizarContagem();
-          this.notification.sucesso('Certificado enviado com sucesso! Acompanhe o status no histórico.');
-          this.router.navigate(['/aluno/historico']);
-        }
-      },
-      error: () => {
-        this.enviando.set(false);
-        this.progresso.set(null);
-      },
-    });
+          this.progresso.set(null);
+        },
+      });
+  }
+
+  enviarOutro(): void {
+    this.envioConcluido.set(false);
+    this.categoriaId = null;
+    this.arquivoSelecionado.set(null);
+    this.erroArquivo.set(null);
+    this.progresso.set(null);
+    if (this.inputArquivoRef) {
+      this.inputArquivoRef.nativeElement.value = '';
+    }
+    this.changeDetector.detectChanges();
+    this.categoriaSelect?.focar();
+  }
+
+  verHistorico(): void {
+    this.router.navigate(['/aluno/historico']);
   }
 }
