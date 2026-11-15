@@ -16,6 +16,18 @@ Este arquivo descreve **o sistema como ele está implementado**. Em caso de dive
 - **`JWT_SECRET` é obrigatória fora do `dev`** (mínimo de 32 caracteres): o `application.yml` não tem valor padrão e a aplicação não sobe sem ela. Só o `application-dev.yml` traz uma chave fixa de desenvolvimento, sobrescrevível pela variável; o perfil `test` usa a chave do `src/test/resources/application-test.yml`.
 - **Produção:** ainda não publicada. Não há Dockerfile nem Nginx no repositório.
 
+### Log da aplicação
+- Só propriedades do Spring Boot (Logback padrão), sem `logback-spring.xml`.
+- **Perfil `dev`:** console (como antes) e também arquivo `logs/atividades-complementares.log`, relativo ao diretório de trabalho (pelo IntelliJ e pelo `./mvnw spring-boot:run` em `backend/`, cai em `backend/logs/`). O caminho pode ser sobrescrito pela variável `LOGGING_FILE_NAME`. Rotação: novo arquivo `.gz` a cada 10 MB e a cada dia, guardando 14 dias, com limite total de 200 MB.
+- Níveis no `dev`: `br.edu.tcc.atividades`, `TextractService` e `GeminiExtractionService` em `DEBUG` (resposta bruta do Gemini e detalhe das falhas); `org.hibernate.SQL` em `INFO`. Para depurar consultas, trocar para `DEBUG` (o comentário no `application-dev.yml` explica). Não religar `spring.jpa.show-sql`: ele escreve no `System.out`, fora do arquivo, e duplica o SQL.
+- **Perfis `prod` e base:** só console e só `INFO`. O DEBUG da extração por IA fica restrito ao `dev`. Em produção, a saída padrão deve ser coletada pela plataforma do deploy, sem arquivo.
+- **Perfil `test`:** `logging.file.name` vazio no `application-test.yml`, então a suíte não grava arquivo (só o console, lido pelos testes com `OutputCaptureExtension`). Os `*LiveTest` não sobem o contexto Spring e usam o Logback padrão, só no console.
+- `.gitignore` ignora `logs/` e `backend/logs/` (o `*.log` não cobria os `.gz` rotacionados).
+- **Dados pessoais no log:** o nome do aluno extraído aparece no resumo da extração (INFO) e na resposta bruta do Gemini (DEBUG); no `dev`, fica no arquivo por até 14 dias. Senhas, hashes, senha provisória, tokens, chaves e o texto completo do certificado não são logados. Exceção rara: o `log.error` do 500 genérico grava a exceção inteira, e uma violação de banco não tratada pode trazer o `DETAIL` do PostgreSQL com valores da linha.
+- **Pendências conhecidas (fora do escopo por ora):**
+  - a chave do Gemini vai na query string (`?key=`) da URL do `generateContent`; mensagens de exceção de I/O com a URL poderiam expô-la no log. A correção prevista é enviá-la no header `x-goog-api-key`;
+  - `LoginRequest`, `AlterarSenhaRequest` e `TokenResponse` usam o `toString` padrão do record, que mostra a senha ou o token. Nenhum log os imprime hoje; a correção prevista é mascarar o `toString`, como em `AlunoCadastradoResponse` e `SenhaRedefinidaResponse`.
+
 ### Armazenamento (Amazon S3, RNF11)
 - Arquivos físicos ficam **somente** no S3. O PostgreSQL guarda o `path` do objeto, o `hash_sha256` e os metadados.
 - Prefixos:
