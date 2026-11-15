@@ -4,6 +4,10 @@ spring:
     hikari:
       minimum-idle: 1
 
+logging:
+  file:
+    name: ""
+
 app:
   jwt:
     secret: "test-only-secret-key-do-not-use-in-production-32chars-min"
