@@ -29,4 +29,6 @@ dist/
 
 # Logs e arquivos de execução
 *.log
+logs/
+backend/logs/
 .docker-data/
