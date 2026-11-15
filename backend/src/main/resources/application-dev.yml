@@ -6,7 +6,6 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
 
 logging:
   file:
@@ -18,7 +17,11 @@ logging:
       total-size-cap: 200MB
   level:
     br.edu.tcc.atividades: DEBUG
-    org.hibernate.SQL: DEBUG
+    # Para depurar consultas, trocar para DEBUG: o SQL vai para o console e para o arquivo, com os
+    # parâmetros como "?". Os valores exigem org.hibernate.orm.jdbc.bind: TRACE, que grava inclusive
+    # hash de senha; usar só temporariamente. Não religar spring.jpa.show-sql: ele escreve direto no
+    # System.out, fora do arquivo de log, e duplica o SQL do DEBUG.
+    org.hibernate.SQL: INFO
 
 app:
   jwt:
