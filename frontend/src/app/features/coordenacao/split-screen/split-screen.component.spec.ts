@@ -2,10 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, Params, Router, convertToParamMap } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 
-import { SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
+import { ProtocoloResponse, SplitScreenResponse, SugestaoAproveitamentoResponse } from '../../../core/models/dto';
 import { MotivoRevisao, StatusPreliminarSugestao, StatusProtocolo } from '../../../core/models/enums';
 import { CODIGO_DECISAO_CONCORRENTE, CODIGO_PROTOCOLO_JA_FINALIZADO } from '../../../core/models/problem-detail';
 import { CategoriaService } from '../../../core/services/categoria.service';
@@ -43,8 +43,10 @@ describe('SplitScreenComponent', () => {
   let fixture: ComponentFixture<SplitScreenComponent>;
   let extratoService: jasmine.SpyObj<ExtratoService>;
   let triagemService: jasmine.SpyObj<TriagemService>;
+  let parametrosDaUrl: Params;
 
   beforeEach(() => {
+    parametrosDaUrl = {};
     triagemService = jasmine.createSpyObj<TriagemService>('TriagemService', ['splitScreen', 'renovarUrlDocumento', 'simularRecalculo', 'decidir']);
     const categoriaService = jasmine.createSpyObj<CategoriaService>('CategoriaService', ['listarAtivas']);
     categoriaService.listarAtivas.and.returnValue(of([]));
@@ -58,7 +60,17 @@ describe('SplitScreenComponent', () => {
         { provide: ExtratoService, useValue: extratoService },
         { provide: NotificationService, useValue: jasmine.createSpyObj('NotificationService', ['sucesso', 'erro']) },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '10' }) } } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              paramMap: convertToParamMap({ id: '10' }),
+              get queryParams() {
+                return parametrosDaUrl;
+              },
+            },
+          },
+        },
       ],
     });
     criar();
@@ -243,6 +255,84 @@ describe('SplitScreenComponent', () => {
 
       expect(aviso()).not.toBeNull();
       expect(elemento<HTMLButtonElement>('[data-testid="recarregar-protocolo"]')!.disabled).toBeFalse();
+    });
+  });
+
+  describe('volta para a fila', () => {
+    const FILA = { aba: 'excecoes', pagina: '2', busca: 'joao', categoria: '5' };
+
+    function clicar(texto: string): void {
+      const botoes = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>);
+      botoes.find((b) => b.textContent?.trim().endsWith(texto))!.click();
+      fixture.detectChanges();
+    }
+
+    function abrirComParametros(params: Params, dados: SplitScreenResponse = DADOS): void {
+      parametrosDaUrl = params;
+      criar(dados);
+    }
+
+    function destinoDaVolta(): unknown[] {
+      return (TestBed.inject(Router).navigate as jasmine.Spy).calls.mostRecent().args;
+    }
+
+    beforeEach(() => triagemService.decidir.and.returnValue(of({} as ProtocoloResponse)));
+
+    for (const acao of ['Voltar para a fila', 'Cancelar', 'Aprovar']) {
+      it(`"${acao}" volta para a mesma aba, página, busca e categoria`, () => {
+        abrirComParametros(FILA);
+
+        clicar(acao);
+
+        expect(destinoDaVolta()).toEqual([['/coordenacao/triagem'], { queryParams: FILA }]);
+      });
+    }
+
+    it('"Rejeitar" volta para a mesma aba, página, busca e categoria', () => {
+      abrirComParametros(FILA);
+      fixture.componentInstance['justificativa'] = 'Documento ilegível';
+
+      clicar('Rejeitar');
+
+      expect(triagemService.decidir).toHaveBeenCalled();
+      expect(destinoDaVolta()).toEqual([['/coordenacao/triagem'], { queryParams: FILA }]);
+    });
+
+    it('no protocolo já decidido, "Voltar para a fila" volta para o histórico na mesma página', () => {
+      abrirComParametros({ aba: 'historico', pagina: '3' }, { ...DADOS, status: StatusProtocolo.APROVADO });
+
+      clicar('Voltar para a fila');
+
+      expect(destinoDaVolta()).toEqual([['/coordenacao/triagem'], { queryParams: { aba: 'historico', pagina: '3' } }]);
+    });
+
+    it('no acesso direto, sem parâmetros, volta para a triagem sem filtros', () => {
+      clicar('Voltar para a fila');
+
+      expect(destinoDaVolta()).toEqual([['/coordenacao/triagem'], { queryParams: {} }]);
+    });
+
+    it('repassa só os quatro parâmetros da fila, sem valores inválidos', () => {
+      abrirComParametros({ aba: 'excecoes', pagina: 'abc', categoria: '5', outro: 'x', returnUrl: '/admin' });
+
+      clicar('Cancelar');
+
+      expect(destinoDaVolta()).toEqual([['/coordenacao/triagem'], { queryParams: { aba: 'excecoes', categoria: '5' } }]);
+    });
+
+    it('depois de recarregar um protocolo decidido por outro coordenador, volta para a mesma fila', () => {
+      abrirComParametros(FILA);
+      triagemService.decidir.and.returnValue(
+        throwError(() => new HttpErrorResponse({ status: 409, error: { status: 409, detail: 'x', codigo: CODIGO_DECISAO_CONCORRENTE } })),
+      );
+      clicar('Aprovar');
+      expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
+      triagemService.splitScreen.and.returnValue(of({ ...DADOS, status: StatusProtocolo.APROVADO }));
+
+      clicar('Recarregar');
+      clicar('Voltar para a fila');
+
+      expect(destinoDaVolta()).toEqual([['/coordenacao/triagem'], { queryParams: FILA }]);
     });
   });
 

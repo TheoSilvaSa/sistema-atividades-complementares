@@ -3,7 +3,7 @@ import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer } from '@angular/platform-browser';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Params, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
@@ -24,6 +24,7 @@ import { urlVisualizacaoDocumento } from '../../../shared/utils/documento-url.ut
 import { ApenasInteirosDirective } from '../../../shared/directives/apenas-inteiros.directive';
 import { CategoriaSelectComponent } from '../../../shared/components/categoria-select/categoria-select.component';
 import { VisualizadorDocumentoComponent } from '../../../shared/components/visualizador-documento/visualizador-documento.component';
+import { parametrosDaFila } from '../triagem/estado-triagem';
 
 const ERRO_URL_EXPANDIDA = 'Não foi possível carregar o documento. Feche a janela e tente novamente.';
 
@@ -328,6 +329,9 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   private protocoloId!: number;
 
+  /** Aba, página, busca e categoria da fila de onde o protocolo foi aberto; vazio no acesso direto. */
+  private parametrosDaFila: Params = {};
+
   /** Snapshot imutável dos valores originais do protocolo (nunca sobrescrito pela simulação). */
   private valoresOriginais: { categoriaId: number; cargaHorariaDeclarada: number | null } | null = null;
 
@@ -347,6 +351,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.protocoloId = Number(this.route.snapshot.paramMap.get('id'));
+    this.parametrosDaFila = parametrosDaFila(this.route.snapshot.queryParams);
     this.categoriaService.listarAtivas().subscribe((categorias) => {
       this.categorias.set(categorias);
       this.preencherCargaHorariaTabeladaSeAplicavel(this.categoriaSelecionada);
@@ -493,7 +498,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
             this.processando.set(false);
             this.notification.sucesso('Decisão registrada com sucesso.');
             this.resetarParaValoresOriginais();
-            this.router.navigate(['/coordenacao/triagem']);
+            this.voltarParaFila();
           },
           error: (erro: HttpErrorResponse) => this.aoFalharDecisao(erro),
         });
@@ -518,7 +523,7 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
         next: () => {
           this.processando.set(false);
           this.notification.sucesso('Decisão registrada com sucesso.');
-          this.router.navigate(['/coordenacao/triagem']);
+          this.voltarParaFila();
         },
         error: (erro: HttpErrorResponse) => this.aoFalharDecisao(erro),
       });
@@ -534,7 +539,12 @@ export class SplitScreenComponent implements OnInit, OnDestroy {
 
   voltar(): void {
     this.resetarParaValoresOriginais();
-    this.router.navigate(['/coordenacao/triagem']);
+    this.voltarParaFila();
+  }
+
+  /** Se a página da fila ficou vazia depois de uma decisão, a triagem leva à última página com protocolos. */
+  private voltarParaFila(): void {
+    this.router.navigate(['/coordenacao/triagem'], { queryParams: this.parametrosDaFila });
   }
 
   /** Descarta qualquer estado de simulação transitório: cancela requisição em voo, limpa a
