@@ -160,6 +160,26 @@ class TriagemOrdenacaoIntegrationTest {
         assertThat(listar(StatusProtocolo.AGUARDANDO_AUDITORIA.name(), "sort", sort)).isEqualTo(esperado);
     }
 
+    /** O front-end depende disso para levar o usuário à última página com protocolos. */
+    @Test
+    void fila_comPaginaForaDoIntervalo_deveResponderListaVaziaComOTotalDePaginas() throws Exception {
+        criarFilaComEnvioForaDaOrdemDoId(StatusProtocolo.AGUARDANDO_AUDITORIA);
+        entityManager.flush();
+        entityManager.clear();
+
+        String corpo = mockMvc.perform(requisicao("size", "2", "page", "5")
+                .param("status", StatusProtocolo.AGUARDANDO_AUDITORIA.name()))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+
+        JsonNode pagina = objectMapper.readTree(corpo);
+        assertThat(pagina.path("content").isArray()).isTrue();
+        assertThat(pagina.path("content")).isEmpty();
+        assertThat(pagina.path("number").asInt()).isEqualTo(5);
+        assertThat(pagina.path("totalElements").asLong()).isEqualTo(3);
+        assertThat(pagina.path("totalPages").asInt()).isEqualTo(2);
+    }
+
     private List<Long> criarHistoricoComEnvioForaDaOrdemDaDecisao() {
         Long enviadoPrimeiro = criarProtocolo(StatusProtocolo.REJEITADO, dia(1, 1), dia(3, 10));
         Long enviadoPorUltimo = criarProtocolo(StatusProtocolo.APROVADO, dia(3, 1), dia(3, 5));
