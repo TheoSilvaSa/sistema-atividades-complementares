@@ -1,8 +1,8 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
+import { ActivatedRoute, Params, Router } from '@angular/router';
+import { Subject, Subscription, debounceTime, map } from 'rxjs';
 
 import { CategoriaService } from '../../../core/services/categoria.service';
 import { TriagemService } from '../../../core/services/triagem.service';
@@ -10,10 +10,18 @@ import { CategoriaResponse, TriagemItemResponse } from '../../../core/models/dto
 import { StatusProtocolo } from '../../../core/models/enums';
 import { Page } from '../../../core/models/page';
 import { motivoRevisaoLabel, statusBadgeClass, statusLabel } from '../../../shared/utils/status.util';
+import {
+  AbaTriagem,
+  ESTADO_INICIAL_TRIAGEM,
+  EstadoTriagem,
+  TAMANHO_MAXIMO_BUSCA,
+  lerEstadoTriagem,
+  mesmosParametros,
+  normalizarBusca,
+  parametrosDoEstadoTriagem,
+} from './estado-triagem';
 
 const TAMANHO_PAGINA = 10;
-
-type AbaTriagem = 'REGULAR' | 'EXCECOES' | 'HISTORICO';
 
 const STATUS_POR_ABA: Record<AbaTriagem, StatusProtocolo[]> = {
   REGULAR: [StatusProtocolo.AGUARDANDO_AUDITORIA],
@@ -71,6 +79,7 @@ const STATUS_POR_ABA: Record<AbaTriagem, StatusProtocolo[]> = {
           type="text"
           placeholder="Buscar por nome ou matrícula do aluno"
           class="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          [maxlength]="tamanhoMaximoBusca"
           [(ngModel)]="nomeFiltro"
           (ngModelChange)="aoDigitarBusca($event)"
         />
@@ -78,7 +87,7 @@ const STATUS_POR_ABA: Record<AbaTriagem, StatusProtocolo[]> = {
         <select
           class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           [(ngModel)]="categoriaFiltro"
-          (ngModelChange)="carregar()"
+          (ngModelChange)="aoMudarCategoria($event)"
         >
           <option [ngValue]="undefined">Todas as categorias</option>
           @for (categoria of categorias(); track categoria.id) {
@@ -176,7 +185,7 @@ export class TriagemComponent implements OnInit, OnDestroy {
   protected readonly carregando = signal(true);
   protected categoriaFiltro: number | undefined;
   protected nomeFiltro = '';
-  private paginaAtual = 0;
+  protected readonly tamanhoMaximoBusca = TAMANHO_MAXIMO_BUSCA;
 
   protected readonly statusLabel = statusLabel;
   protected readonly statusBadgeClass = statusBadgeClass;
@@ -185,35 +194,48 @@ export class TriagemComponent implements OnInit, OnDestroy {
   private readonly triagemService = inject(TriagemService);
   private readonly categoriaService = inject(CategoriaService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+
+  /** Último estado lido da URL, que é a fonte da aba, da página, da busca e da categoria. */
+  private estado: EstadoTriagem = ESTADO_INICIAL_TRIAGEM;
+  private categoriasCarregadas = false;
+  private carregamento: Subscription | null = null;
+  private urlSubscription: Subscription | null = null;
 
   /** Evita disparar uma requisição a cada tecla digitada: aguarda uma pausa na digitação e
-   * ignora reemissões do mesmo termo (ex.: focus/blur sem alteração de texto). */
+   * ignora o termo igual ao atual (ex.: só um espaço a mais nas pontas). */
   private readonly buscaSubject = new Subject<string>();
   private readonly buscaSubscription: Subscription = this.buscaSubject
-    .pipe(debounceTime(300), distinctUntilChanged())
-    .subscribe(() => {
-      this.paginaAtual = 0;
-      this.carregar();
+    .pipe(map(normalizarBusca), debounceTime(300))
+    .subscribe((busca) => {
+      if (busca !== this.estado.busca) {
+        this.navegar({ ...this.estado, busca, pagina: 0 });
+      }
     });
 
   ngOnInit(): void {
-    this.categoriaService.listarAtivas().subscribe((categorias) => this.categorias.set(categorias));
-    this.carregar();
+    this.categoriaService.listarAtivas().subscribe((categorias) => {
+      this.categorias.set(categorias);
+      this.categoriasCarregadas = true;
+      if (!this.categoriaValida(this.estado.categoria)) {
+        this.navegar({ ...this.estado, categoria: undefined, pagina: 0 });
+      }
+    });
+    this.urlSubscription = this.route.queryParams.subscribe((params) => this.aoMudarUrl(params));
   }
 
   ngOnDestroy(): void {
     this.buscaSubscription.unsubscribe();
+    this.urlSubscription?.unsubscribe();
+    this.carregamento?.unsubscribe();
   }
 
   selecionarAba(aba: AbaTriagem): void {
-    this.abaAtiva.set(aba);
-    this.paginaAtual = 0;
-    this.carregar();
+    this.navegar({ ...this.estado, aba, pagina: 0 });
   }
 
   mudarPagina(pagina: number): void {
-    this.paginaAtual = pagina;
-    this.carregar();
+    this.navegar({ ...this.estado, pagina });
   }
 
   /** O termo buscado persiste ao trocar de aba/categoria, permitindo inspecionar o fluxo
@@ -222,26 +244,69 @@ export class TriagemComponent implements OnInit, OnDestroy {
     this.buscaSubject.next(termo);
   }
 
-  carregar(): void {
+  aoMudarCategoria(categoria: number | undefined): void {
+    this.navegar({ ...this.estado, categoria, pagina: 0 });
+  }
+
+  abrir(item: TriagemItemResponse): void {
+    this.router.navigate(['/coordenacao/protocolos', item.protocoloId], {
+      queryParams: parametrosDoEstadoTriagem(this.estado),
+    });
+  }
+
+  /** Corrige a URL com valores inválidos, repetidos, desconhecidos ou padrão; com a URL já normalizada, carrega a fila. */
+  private aoMudarUrl(params: Params): void {
+    const lido = lerEstadoTriagem(params);
+    const estado = this.categoriaValida(lido.categoria) ? lido : { ...lido, categoria: undefined, pagina: 0 };
+    if (!mesmosParametros(params, parametrosDoEstadoTriagem(estado))) {
+      this.navegar(estado);
+      return;
+    }
+    this.aplicar(estado);
+    this.carregar();
+  }
+
+  /** Clicar de novo na aba atual não muda a URL, e o roteador ignoraria a navegação; nesse caso, só recarrega. */
+  private navegar(estado: EstadoTriagem): void {
+    const queryParams = parametrosDoEstadoTriagem(estado);
+    if (mesmosParametros(this.route.snapshot.queryParams, queryParams)) {
+      this.aplicar(estado);
+      this.carregar();
+      return;
+    }
+    this.router.navigate([], { relativeTo: this.route, queryParams, replaceUrl: true });
+  }
+
+  private aplicar(estado: EstadoTriagem): void {
+    this.estado = estado;
+    this.abaAtiva.set(estado.aba);
+    this.categoriaFiltro = estado.categoria;
+    if (normalizarBusca(this.nomeFiltro) !== estado.busca) {
+      this.nomeFiltro = estado.busca;
+    }
+  }
+
+  private categoriaValida(categoria: number | undefined): boolean {
+    return categoria === undefined || !this.categoriasCarregadas || this.categorias().some((c) => c.id === categoria);
+  }
+
+  /** Página que deixou de existir (o último item foi decidido, ou a URL pediu uma página a mais) vai para a última que existe. */
+  private carregar(): void {
+    const estado = this.estado;
+    this.carregamento?.unsubscribe();
     this.carregando.set(true);
-    this.triagemService
-      .listarTriagem(
-        STATUS_POR_ABA[this.abaAtiva()],
-        this.paginaAtual,
-        TAMANHO_PAGINA,
-        this.categoriaFiltro,
-        this.nomeFiltro,
-      )
+    this.carregamento = this.triagemService
+      .listarTriagem(STATUS_POR_ABA[estado.aba], estado.pagina, TAMANHO_PAGINA, estado.categoria, estado.busca)
       .subscribe({
         next: (pagina) => {
+          if (pagina.content.length === 0 && pagina.number > 0) {
+            this.navegar({ ...estado, pagina: Math.max(pagina.totalPages - 1, 0) });
+            return;
+          }
           this.pagina.set(pagina);
           this.carregando.set(false);
         },
         error: () => this.carregando.set(false),
       });
-  }
-
-  abrir(item: TriagemItemResponse): void {
-    this.router.navigate(['/coordenacao/protocolos', item.protocoloId]);
   }
 }
